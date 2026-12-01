@@ -63,6 +63,24 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
 
   const [minElapsed, setMinElapsed] = useState(false);
   const exitStarted = useRef(false);
+  const finishedRef = useRef(false);
+  const onFinishRef = useRef(onFinish);
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+  }, [onFinish]);
+  const glowLoopRef = useRef<Animated.CompositeAnimation | null>(null);
+  const sheenLoopRef = useRef<Animated.CompositeAnimation | null>(null);
+  const exitFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const finishOnce = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    if (exitFallbackRef.current) {
+      clearTimeout(exitFallbackRef.current);
+      exitFallbackRef.current = null;
+    }
+    onFinishRef.current();
+  };
 
   useEffect(() => {
     Animated.timing(bgOpacity, {
@@ -72,7 +90,7 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
     }).start();
 
     // Soft glow breathing behind the wordmark.
-    Animated.loop(
+    const glowLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(glow, {
           toValue: 1,
@@ -87,7 +105,9 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    glowLoopRef.current = glowLoop;
+    glowLoop.start();
 
     // Letters rise into place one after another.
     Animated.stagger(
@@ -103,7 +123,7 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
     ).start();
 
     // Light sweep across the wordmark band.
-    Animated.loop(
+    const sheenLoop = Animated.loop(
       Animated.sequence([
         Animated.delay(700),
         Animated.timing(sheen, {
@@ -114,10 +134,20 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
         }),
         Animated.timing(sheen, { toValue: 0, duration: 0, useNativeDriver: true }),
       ])
-    ).start();
+    );
+    sheenLoopRef.current = sheenLoop;
+    sheenLoop.start();
 
     const timer = setTimeout(() => setMinElapsed(true), MIN_VISIBLE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (exitFallbackRef.current) {
+        clearTimeout(exitFallbackRef.current);
+        exitFallbackRef.current = null;
+      }
+      glowLoop.stop();
+      sheenLoop.stop();
+    };
     // Animated values are stable refs; run the intro sequence once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -125,6 +155,13 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
   useEffect(() => {
     if (!ready || !minElapsed || exitStarted.current) return;
     exitStarted.current = true;
+    glowLoopRef.current?.stop();
+    sheenLoopRef.current?.stop();
+
+    // Fallback in case Android disables animations (Animator duration scale = 0) or
+    // Fabric drops the native animation completion callback.
+    exitFallbackRef.current = setTimeout(() => finishOnce(), EXIT_MS + 350);
+
     Animated.parallel([
       Animated.timing(screenOpacity, {
         toValue: 0,
@@ -138,7 +175,7 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-    ]).start(() => onFinish());
+    ]).start(() => finishOnce());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, minElapsed]);
 

@@ -25,7 +25,7 @@ interface DriverState {
   expireSession: () => void;
 }
 
-export const useDriverStore = create<DriverState>((set) => ({
+export const useDriverStore = create<DriverState>((set, get) => ({
   driver: null,
   isAuthenticated: false,
   isLoading: true,
@@ -49,49 +49,78 @@ export const useDriverStore = create<DriverState>((set) => ({
   setOnline: (online) => set({ isOnline: online }),
 
   loadDriver: async () => {
-    const token = await getAuthToken();
-    if (!token) {
-      set({ driver: null, isAuthenticated: false, isLoading: false });
-      return;
-    }
-    // Retry a few times to tolerate transient network/server hiccups.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
+        return;
+      }
+
+      // Read cached driver FIRST so cold start opens immediately instead of blocking
+      // the splash screen for up to 60+ seconds on flaky mobile networks.
+      let cached: Driver | null = null;
       try {
-        const driver = await getMe({ skipUnauthorizedHandler: true });
-        await SecureStore.setItemAsync(DRIVER_CACHE_KEY, JSON.stringify(driver)).catch(() => {});
+        const raw = await SecureStore.getItemAsync(DRIVER_CACHE_KEY);
+        if (raw) cached = JSON.parse(raw);
+      } catch {}
+
+      const refreshFromServer = async (maxAttempts: number, timeoutMs: number): Promise<void> => {
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          try {
+            const driver = await getMe({ skipUnauthorizedHandler: true, timeout: timeoutMs });
+            await SecureStore.setItemAsync(DRIVER_CACHE_KEY, JSON.stringify(driver)).catch(() => {});
+            // Only apply if the driver did not sign out while the request was in flight.
+            const currentToken = await getAuthToken();
+            if (!currentToken) return;
+            set({
+              driver,
+              isAuthenticated: true,
+              isOnline: driver.is_online,
+              isLoading: false,
+            });
+            return;
+          } catch (e: any) {
+            if (e?.response?.status === 401) {
+              await clearAuthToken();
+              await SecureStore.deleteItemAsync(DRIVER_CACHE_KEY).catch(() => {});
+              await AsyncStorage.setItem(ONBOARDED_KEY, 'true').catch(() => {});
+              import('../services/backgroundLocation')
+                .then((m) => m.stopBackgroundLocation())
+                .catch(() => {});
+              if (get().isAuthenticated) {
+                get().expireSession();
+              } else {
+                set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
+              }
+              return;
+            }
+            if (attempt < maxAttempts - 1) {
+              await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+            }
+          }
+        }
+        if (!get().driver) {
+          set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
+        }
+      };
+
+      if (cached) {
         set({
-          driver,
+          driver: cached,
           isAuthenticated: true,
-          isOnline: driver.is_online,
+          isOnline: cached.is_online || false,
           isLoading: false,
         });
+        // Revalidate and refresh balance/status in the background without blocking launch.
+        void refreshFromServer(2, 10000);
         return;
-      } catch (e: any) {
-        if (e?.response?.status === 401) {
-          await clearAuthToken();
-          await SecureStore.deleteItemAsync(DRIVER_CACHE_KEY).catch(() => {});
-          await AsyncStorage.setItem(ONBOARDED_KEY, 'true').catch(() => {});
-          import('../services/backgroundLocation')
-            .then((m) => m.stopBackgroundLocation())
-            .catch(() => {});
-          set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
       }
+
+      // No local cache yet: wait briefly for server profile (bounded timeout so launch never hangs).
+      await refreshFromServer(2, 5000);
+    } catch {
+      set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
     }
-    // All retries failed: fall back to cache. Keep token; authenticated only if we have a driver.
-    let cached: Driver | null = null;
-    try {
-      const raw = await SecureStore.getItemAsync(DRIVER_CACHE_KEY);
-      if (raw) cached = JSON.parse(raw);
-    } catch {}
-    set({
-      driver: cached,
-      isAuthenticated: !!cached,
-      isOnline: cached?.is_online || false,
-      isLoading: false,
-    });
   },
 
   expireSession: () => {

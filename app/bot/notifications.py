@@ -463,26 +463,48 @@ def format_group_order_vitrina(order) -> tuple[str, InlineKeyboardMarkup]:
 _GROUP_ORDER_MSGS_KEY = "group_order_msgs"
 
 
-def _build_group_chat_permissions(can_write: bool) -> ChatPermissions:
+_GROUP_PRESERVED_PERMISSION_FIELDS = (
+    "can_send_audios",
+    "can_send_documents",
+    "can_send_photos",
+    "can_send_videos",
+    "can_send_video_notes",
+    "can_send_voice_notes",
+    "can_send_polls",
+    "can_send_other_messages",
+    "can_add_web_page_previews",
+    "can_change_info",
+    "can_pin_messages",
+    "can_manage_topics",
+)
+
+_last_group_permissions: dict[int, ChatPermissions] = {}
+
+
+def _build_group_chat_permissions(
+    can_write: bool,
+    current_permissions: ChatPermissions | None = None,
+) -> ChatPermissions:
     """Build Telegram ChatPermissions for locking (can_write=False) or unlocking (can_write=True) a group.
 
-    Always keeps `can_invite_users=True` so members can still add people to the group even
-    while messaging is temporarily locked until a new order is accepted.
+    Only toggles `can_send_messages` (and keeps `can_invite_users=True` so members can still add
+    people to the group). All media permissions (photos, videos, stickers/GIFs, audio, files,
+    voice/video notes, link previews, polls) and admin-configured flags are copied verbatim from
+    `current_permissions` so nothing in the group's Media settings is modified on order lock/unlock.
     """
+    kwargs: dict[str, bool] = {
+        "can_send_messages": can_write,
+        "can_invite_users": True,
+    }
+    for field in _GROUP_PRESERVED_PERMISSION_FIELDS:
+        if current_permissions is not None:
+            val = getattr(current_permissions, field, None)
+            kwargs[field] = bool(val) if val is not None else False
+        else:
+            kwargs[field] = False
+
     try:
-        return ChatPermissions(
-            can_send_messages=can_write,
-            can_send_audios=can_write,
-            can_send_documents=can_write,
-            can_send_photos=can_write,
-            can_send_videos=can_write,
-            can_send_video_notes=can_write,
-            can_send_voice_notes=can_write,
-            can_send_polls=can_write,
-            can_send_other_messages=can_write,
-            can_add_web_page_previews=False,
-            can_invite_users=True,
-        )
+        return ChatPermissions(**kwargs)
     except TypeError:
         return ChatPermissions(
             can_send_messages=can_write,
@@ -491,19 +513,52 @@ def _build_group_chat_permissions(can_write: bool) -> ChatPermissions:
 
 
 async def _set_group_write_lock(bot, chat_id: int, *, locked: bool) -> None:
-    """Lock or unlock member messaging in a Telegram group/supergroup."""
+    """Lock or unlock member text messaging in a Telegram group/supergroup without altering media permissions."""
     if not chat_id or int(chat_id) >= 0:
         return
+    cid = int(chat_id)
+    current_perms: ChatPermissions | None = None
     try:
-        await bot.set_chat_permissions(
-            chat_id=int(chat_id),
-            permissions=_build_group_chat_permissions(can_write=not locked),
-        )
+        chat = await bot.get_chat(chat_id=cid)
+        fetched = getattr(chat, "permissions", None)
+        if fetched is not None:
+            current_perms = fetched
+            _last_group_permissions[cid] = fetched
+    except Exception as fetch_err:
+        logger.debug("Could not fetch current permissions for group %s: %s", cid, fetch_err)
+
+    if current_perms is None:
+        current_perms = _last_group_permissions.get(cid)
+
+    desired_write = not locked
+    if (
+        current_perms is not None
+        and getattr(current_perms, "can_send_messages", None) is desired_write
+        and getattr(current_perms, "can_invite_users", None) is True
+    ):
+        return
+
+    perms = _build_group_chat_permissions(
+        can_write=desired_write,
+        current_permissions=current_perms,
+    )
+    try:
+        try:
+            await bot.set_chat_permissions(
+                chat_id=cid,
+                permissions=perms,
+                use_independent_chat_permissions=True,
+            )
+        except TypeError:
+            await bot.set_chat_permissions(
+                chat_id=cid,
+                permissions=perms,
+            )
     except Exception as e:
         logger.debug(
             "Could not %s group %s chat permissions: %s",
             "lock" if locked else "unlock",
-            chat_id,
+            cid,
             e,
         )
 

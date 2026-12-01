@@ -48,9 +48,10 @@ export async function verifyOtp(
   return response.data;
 }
 
-export async function getMe(options?: { skipUnauthorizedHandler?: boolean }): Promise<User> {
+export async function getMe(options?: { skipUnauthorizedHandler?: boolean; timeout?: number }): Promise<User> {
   const response = await api.get<User>('/api/auth/me', {
     _skipUnauthorizedHandler: options?.skipUnauthorizedHandler,
+    ...(options?.timeout ? { timeout: options.timeout } : {}),
   } as any);
   return response.data;
 }

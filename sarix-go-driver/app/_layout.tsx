@@ -68,22 +68,70 @@ export default function RootLayout() {
   const isDark = useThemeStore((s) => s.isDark);
 
   useEffect(() => {
+    let cancelled = false;
+    const withTimeout = <T,>(promise: Promise<T>, ms: number, fallback: T): Promise<T> =>
+      new Promise<T>((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve(fallback);
+          }
+        }, ms);
+        promise
+          .then((val) => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve(val);
+            }
+          })
+          .catch(() => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve(fallback);
+            }
+          });
+      });
+
+    // Hard upper bound: never leave the driver frozen on the splash screen even if a
+    // native storage/location module stalls on cold start.
+    const hardTimer = setTimeout(() => {
+      if (!cancelled) setReady(true);
+    }, 4500);
+
     (async () => {
-      await initI18n();
-      await themeInit();
-      await loadDriver();
-      // Reconcile the cached "background task is reporting" flag with what the OS actually
-      // has running. After a cold start the flag is false while the service may well still
-      // be alive — the app was killed mid-trip and relaunched — and during that window the
-      // order screen's own watcher would double-report every fix. Cheap, and it closes the
-      // gap before any order screen can mount.
-      await syncBackgroundLocationState().catch(() => false);
-      await checkAppUpdate();
-      setReady(true);
+      try {
+        await withTimeout(initI18n(), 2000, 'uz');
+        await withTimeout(themeInit(), 1500, undefined);
+        await withTimeout(loadDriver(), 3500, undefined);
+        // Reconcile the cached "background task is reporting" flag with what the OS actually
+        // has running, bounded by a short timeout so a slow OS location service cannot block boot.
+        await withTimeout(syncBackgroundLocationState(), 1200, false);
+        // Check force-update / maintenance in the background without blocking splash dismissal.
+        checkAppUpdate().catch(() => true);
+      } finally {
+        clearTimeout(hardTimer);
+        if (!cancelled) setReady(true);
+      }
     })();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(hardTimer);
+    };
     // One-time bootstrap (i18n/theme/driver); store actions are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Safety net: if AnimatedSplash ever fails to fire onFinish after bootstrap is ready,
+  // dismiss the splash so the app cannot remain stuck on the blue wordmark screen.
+  useEffect(() => {
+    if (!ready || splashDone) return;
+    const timer = setTimeout(() => setSplashDone(true), 3200);
+    return () => clearTimeout(timer);
+  }, [ready, splashDone]);
 
   // Register the push token after auth, and keep retrying until it succeeds.
   //

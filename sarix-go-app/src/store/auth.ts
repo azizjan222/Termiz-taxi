@@ -24,7 +24,7 @@ interface AuthState {
   expireSession: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isLoading: true,
@@ -41,38 +41,63 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   loadUser: async () => {
-    const token = await getAuthToken();
-    if (!token) {
-      set({ user: null, isAuthenticated: false, isLoading: false });
-      return;
-    }
-    // Retry a few times to tolerate transient network/server hiccups.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const user = await getMe({ skipUnauthorizedHandler: true });
-        await SecureStore.setItemAsync(USER_CACHE_KEY, JSON.stringify(user)).catch(() => {});
-        set({ user, isAuthenticated: true, isLoading: false });
-        return;
-      } catch (e: any) {
-        if (e?.response?.status === 401) {
-          // Token genuinely rejected -> log out.
-          await clearAuthToken();
-          await SecureStore.deleteItemAsync(USER_CACHE_KEY).catch(() => {});
-          await AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => {});
-          set({ user: null, isAuthenticated: false, isLoading: false });
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
-      }
-    }
-    // All retries failed (network/server down). Fall back to the cached user if any.
-    // Keep the token regardless; only mark authenticated when we actually have a user.
-    let cached: User | null = null;
     try {
-      const raw = await SecureStore.getItemAsync(USER_CACHE_KEY);
-      if (raw) cached = JSON.parse(raw);
-    } catch {}
-    set({ user: cached, isAuthenticated: !!cached, isLoading: false });
+      const token = await getAuthToken();
+      if (!token) {
+        set({ user: null, isAuthenticated: false, isLoading: false });
+        return;
+      }
+
+      // Read cached user FIRST so cold start opens immediately instead of blocking
+      // the splash screen for up to 60+ seconds on flaky mobile networks.
+      let cached: User | null = null;
+      try {
+        const raw = await SecureStore.getItemAsync(USER_CACHE_KEY);
+        if (raw) cached = JSON.parse(raw);
+      } catch {}
+
+      const refreshFromServer = async (maxAttempts: number, timeoutMs: number): Promise<void> => {
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          try {
+            const user = await getMe({ skipUnauthorizedHandler: true, timeout: timeoutMs });
+            await SecureStore.setItemAsync(USER_CACHE_KEY, JSON.stringify(user)).catch(() => {});
+            const currentToken = await getAuthToken();
+            if (!currentToken) return;
+            set({ user, isAuthenticated: true, isLoading: false });
+            return;
+          } catch (e: any) {
+            if (e?.response?.status === 401) {
+              // Token genuinely rejected -> log out.
+              await clearAuthToken();
+              await SecureStore.deleteItemAsync(USER_CACHE_KEY).catch(() => {});
+              await AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => {});
+              if (get().isAuthenticated) {
+                get().expireSession();
+              } else {
+                set({ user: null, isAuthenticated: false, isLoading: false });
+              }
+              return;
+            }
+            if (attempt < maxAttempts - 1) {
+              await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+            }
+          }
+        }
+        if (!get().user) {
+          set({ user: null, isAuthenticated: false, isLoading: false });
+        }
+      };
+
+      if (cached) {
+        set({ user: cached, isAuthenticated: true, isLoading: false });
+        void refreshFromServer(2, 10000);
+        return;
+      }
+
+      await refreshFromServer(2, 5000);
+    } catch {
+      set({ user: null, isAuthenticated: false, isLoading: false });
+    }
   },
 
   expireSession: () => {

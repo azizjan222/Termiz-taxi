@@ -135,9 +135,10 @@ export async function verifyDriverOtp(phone: string, code: string): Promise<{ dr
   return response.data;
 }
 
-export async function getMe(options?: { skipUnauthorizedHandler?: boolean }): Promise<Driver> {
+export async function getMe(options?: { skipUnauthorizedHandler?: boolean; timeout?: number }): Promise<Driver> {
   const response = await api.get<Driver>('/api/driver/me', {
     _skipUnauthorizedHandler: options?.skipUnauthorizedHandler,
+    ...(options?.timeout ? { timeout: options.timeout } : {}),
   } as any);
   return response.data;
 }

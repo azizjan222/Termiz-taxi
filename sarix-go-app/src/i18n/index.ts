@@ -27,14 +27,21 @@ const resources = {
 };
 
 export async function initI18n() {
-  let savedLanguage = await AsyncStorage.getItem(LANGUAGE_KEY);
+  let savedLanguage: string | null = null;
+  try {
+    savedLanguage = await AsyncStorage.getItem(LANGUAGE_KEY);
+  } catch {}
 
   if (!savedLanguage) {
-    const deviceLocale = Localization.getLocales()[0]?.languageCode || 'uz';
-    savedLanguage =
-      deviceLocale.startsWith('ru') ? 'ru' :
-      deviceLocale.startsWith('en') ? 'en' :
-      'uz';
+    try {
+      const deviceLocale = Localization.getLocales?.()?.[0]?.languageCode || 'uz';
+      savedLanguage =
+        deviceLocale.startsWith('ru') ? 'ru' :
+        deviceLocale.startsWith('en') ? 'en' :
+        'uz';
+    } catch {
+      savedLanguage = 'uz';
+    }
   }
 
   await i18n.use(initReactI18next).init({

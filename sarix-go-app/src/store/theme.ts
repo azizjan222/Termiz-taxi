@@ -36,7 +36,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 
   init: async () => {
-    const saved = (await AsyncStorage.getItem(THEME_KEY)) as ThemeMode | null;
+    let saved: ThemeMode | null = null;
+    try {
+      saved = (await AsyncStorage.getItem(THEME_KEY)) as ThemeMode | null;
+    } catch {}
     // No saved preference -> default to LIGHT (not the system theme).
     const mode: ThemeMode = saved || 'light';
     const isDark = resolveIsDark(mode);
