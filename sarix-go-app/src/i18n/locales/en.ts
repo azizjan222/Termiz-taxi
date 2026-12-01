@@ -600,4 +600,10 @@ export default {
       },
     ],
   },
+  winter: {
+    kicker: 'WINTER · NEW YEAR 2027',
+    title: 'Happy New Year!',
+    subtitle: 'Warm, comfortable rides all winter long — Sarix Go is always with you.',
+    dismiss: 'Dismiss',
+  },
 };

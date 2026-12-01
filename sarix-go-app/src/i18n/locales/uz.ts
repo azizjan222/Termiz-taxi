@@ -614,4 +614,10 @@ export default {
       },
     ],
   },
+  winter: {
+    kicker: 'QISH · YANGI YIL 2027',
+    title: 'Yangi yilingiz muborak!',
+    subtitle: "Sovuq kunlarda ham iliq va qulay safarlar — Sarix Go doimo yoningizda.",
+    dismiss: 'Yopish',
+  },
 };

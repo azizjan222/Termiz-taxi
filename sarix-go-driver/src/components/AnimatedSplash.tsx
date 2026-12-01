@@ -9,13 +9,17 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { colors } from '../theme';
+import { isWinterSeason, WinterSnowOverlay } from './WinterSnowOverlay';
 
 const { width } = Dimensions.get('window');
 
 // Driver app entry palette — royal BLUE ("ko'k").
-// The middle stop matches the native splash backgroundColor (#194083 in app.json)
+// The middle stop matches the native splash backgroundColor (#011D56 in app.json)
 // so there is no visible colour jump when the JS splash takes over.
-const GRADIENT: [string, string, string] = ['#2E7BF0', '#194083', '#0B2A5E'];
+const WINTER_ACTIVE = isWinterSeason();
+const GRADIENT: [string, string, string] = WINTER_ACTIVE
+  ? ['#1248A8', '#011D56', '#021238']
+  : ['#2E7BF0', '#194083', '#0B2A5E'];
 
 // Wordmark: "Sarix" in white + "Driver" in the brand gold. Nothing else on screen.
 const WORD_MAIN = 'Sarix';
@@ -62,6 +66,7 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
   const [letters] = useState(() => CHARS.map(() => new Animated.Value(0)));
 
   const [minElapsed, setMinElapsed] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const exitStarted = useRef(false);
   const finishedRef = useRef(false);
   const onFinishRef = useRef(onFinish);
@@ -155,6 +160,7 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
   useEffect(() => {
     if (!ready || !minElapsed || exitStarted.current) return;
     exitStarted.current = true;
+    setExiting(true);
     glowLoopRef.current?.stop();
     sheenLoopRef.current?.stop();
 
@@ -221,6 +227,9 @@ export const AnimatedSplash: React.FC<Props> = ({ ready = true, onFinish }) => {
           style={StyleSheet.absoluteFill}
         />
       </Animated.View>
+
+      {/* Gentle winter snowfall behind the wordmark (Dec–Feb only, stops cleanly on exit) */}
+      <WinterSnowOverlay active={!exiting} variant="splash" count={16} />
 
       {/* Soft radial-ish glow (stacked faint circles) behind the wordmark */}
       <Animated.View style={[styles.glowWrap, glowStyle]} pointerEvents="none">
@@ -326,7 +335,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 10,
   },
   letterAccent: {
-    color: '#93C5FD',
+    color: WINTER_ACTIVE ? '#FBBF24' : '#93C5FD',
   },
   wordGap: {
     width: FONT_SIZE * 0.3,

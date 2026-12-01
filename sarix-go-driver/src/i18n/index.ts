@@ -795,6 +795,12 @@ export const uz = {
     message: "Ilovaning yangi versiyasi chiqdi. Davom etish uchun Google Play orqali yangilang.",
     button: 'Google Play orqali yangilash',
   },
+  winter: {
+    kicker: 'QISH · YANGI YIL 2027',
+    title: 'Yangi yilingiz muborak!',
+    subtitle: "Oq yo'l va barakali buyurtmalar! Qishki yo'llarda ehtiyotkor bo'ling.",
+    dismiss: 'Yopish',
+  },
 };
 
 export const ru = {
@@ -1519,6 +1525,12 @@ export const ru = {
     message: 'Вышла новая версия приложения. Пожалуйста, обновите через Google Play для продолжения.',
     button: 'Обновить в Google Play',
   },
+  winter: {
+    kicker: 'ЗИМА · НОВЫЙ ГОД 2027',
+    title: 'С Новым годом!',
+    subtitle: 'Лёгкой дороги и удачных заказов! Будьте осторожны на зимних дорогах.',
+    dismiss: 'Закрыть',
+  },
 };
 
 export const en = {
@@ -2239,6 +2251,12 @@ export const en = {
     title: 'Update required',
     message: 'A new version of the app is available. Please update from Google Play to continue.',
     button: 'Update on Google Play',
+  },
+  winter: {
+    kicker: 'WINTER · NEW YEAR 2027',
+    title: 'Happy New Year!',
+    subtitle: 'Safe roads and great trips this winter! Drive carefully in winter weather.',
+    dismiss: 'Dismiss',
   },
 };
 
@@ -2961,6 +2979,12 @@ export const uzCyrl = {
     title: 'Янгилаш талаб қилинади',
     message: 'Илованинг янги версияси чиқди. Давом этиш учун Google Play орқали янгиланг.',
     button: 'Google Play орқали янгилаш',
+  },
+  winter: {
+    kicker: 'ҚИШ · ЯНГИ ЙИЛ 2027',
+    title: 'Янги йилингиз муборак!',
+    subtitle: 'Оқ йўл ва баракали буюртмалар! Қишки йўлларда эҳтиёткор бўлинг.',
+    dismiss: 'Ёпиш',
   },
 };
 

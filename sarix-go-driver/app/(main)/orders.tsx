@@ -24,6 +24,8 @@ import { isAppForeground } from '../../src/utils/appForeground';
 import { Icon, IconText, type IconName } from '../../src/components/Icon';
 import { IncomingOrderModal } from '../../src/components/IncomingOrderModal';
 import { AcceptButton } from '../../src/components/AcceptButton';
+import { WinterHolidayBanner } from '../../src/components/WinterHolidayBanner';
+import { WinterSnowOverlay } from '../../src/components/WinterSnowOverlay';
 import {
   stopAlert,
   playDriverStatusChime,
@@ -46,6 +48,7 @@ import { GUIDE_SEEN_KEY } from '../guide';
 export default function OrdersScreen() {
   const { t } = useTranslation();
   const colors = useThemeStore((s) => s.colors);
+  const isDark = useThemeStore((s) => s.isDark);
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { order_id: deepLinkOrderId } = useLocalSearchParams<{ order_id?: string }>();
   const deepLinkOpenedRef = useRef<string | null>(null);
@@ -790,6 +793,7 @@ export default function OrdersScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <WinterSnowOverlay height={135} count={9} variant={isDark ? 'dark' : 'light'} />
       {/* Header — title + sleek online/offline pill */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
@@ -844,6 +848,9 @@ export default function OrdersScreen() {
           </View>
         </View>
       </View>
+
+      {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
+      <WinterHolidayBanner />
 
       {/* Background alert permission warning when Online */}
       {onlineEnabled && bgPermMissing && (

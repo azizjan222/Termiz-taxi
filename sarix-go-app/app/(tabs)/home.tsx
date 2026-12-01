@@ -13,6 +13,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 
 import { Icon, type IconName } from '../../src/components/Icon';
+import { WinterHolidayBanner } from '../../src/components/WinterHolidayBanner';
+import { isWinterSeason, WinterSnowOverlay } from '../../src/components/WinterSnowOverlay';
 import { getUnreadCount } from '../../src/services/notificationHistory';
 import { useAuthStore } from '../../src/store/auth';
 import { useOrderStore } from '../../src/store/order';
@@ -30,12 +32,12 @@ import type { ThemeColors } from '../../src/theme/colors-themed';
  */
 const CARD_WASH = {
   taxi: {
-    light: ['#EEF2FF', '#E0E7FF'] as const,
-    dark: ['#1E294B', '#263563'] as const,
+    light: isWinterSeason() ? (['#EBF4FF', '#DBEAFE'] as const) : (['#EEF2FF', '#E0E7FF'] as const),
+    dark: isWinterSeason() ? (['#13264D', '#1B366B'] as const) : (['#1E294B', '#263563'] as const),
   },
   parcel: {
-    light: ['#ECFDF5', '#D1FAE5'] as const,
-    dark: ['#132F2B', '#183F39'] as const,
+    light: isWinterSeason() ? (['#ECFEFF', '#CFFAFE'] as const) : (['#ECFDF5', '#D1FAE5'] as const),
+    dark: isWinterSeason() ? (['#0F2F38', '#15424F'] as const) : (['#132F2B', '#183F39'] as const),
   },
 };
 
@@ -198,6 +200,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <WinterSnowOverlay height={175} count={10} variant={isDark ? 'dark' : 'light'} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Greeting + inbox */}
         <View style={styles.header}>
@@ -221,6 +224,9 @@ export default function HomeScreen() {
             {unread > 0 && <View style={styles.bellDot} />}
           </TouchableOpacity>
         </View>
+
+        {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
+        <WinterHolidayBanner />
 
         {/* The actual question, asked once */}
         <Text style={styles.sectionTitle}>{t('home.whereToGo')}</Text>

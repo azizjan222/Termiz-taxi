@@ -14,7 +14,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0E1B3D"
+      "backgroundColor": "#000519"
     },
     "ios": {
       "supportsTablet": false,
@@ -30,7 +30,7 @@
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0E1B3D"
+        "backgroundColor": "#000519"
       },
       "permissions": [
         "ACCESS_FINE_LOCATION",
@@ -72,7 +72,7 @@
         {
           "image": "./assets/splash.png",
           "imageWidth": 200,
-          "backgroundColor": "#0E1B3D"
+          "backgroundColor": "#000519"
         }
       ],
       [
