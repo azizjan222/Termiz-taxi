@@ -574,7 +574,13 @@ ATMOS_CHECKOUT_URL = _get(
 # Manual card top-up (public receiving card shown to drivers in app & bot).
 # Can also be updated live from Admin Panel -> Sozlamalar without redeploying.
 DEFAULT_TOPUP_CARD_NUMBER = "4916990302514895"
-TOPUP_CARD_NUMBER = _get("TOPUP_CARD_NUMBER", DEFAULT_TOPUP_CARD_NUMBER).replace(" ", "").strip()
+RETIRED_TOPUP_CARD_NUMBERS = frozenset({"9860130147785443"})
+_env_topup_card = "".join(ch for ch in _get("TOPUP_CARD_NUMBER", "") if ch.isdigit())
+TOPUP_CARD_NUMBER = (
+    DEFAULT_TOPUP_CARD_NUMBER
+    if (not _env_topup_card or _env_topup_card in RETIRED_TOPUP_CARD_NUMBERS)
+    else _env_topup_card
+)
 TOPUP_CARD_HOLDER = _get("TOPUP_CARD_HOLDER", "").strip()
 
 # Optional AI vision pre-check / auto-approval for card top-up screenshots.

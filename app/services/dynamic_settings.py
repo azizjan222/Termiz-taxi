@@ -245,17 +245,20 @@ def get_topup_card_number(session=None) -> str:
     """Active 16-digit card number for driver balance top-ups.
 
     Priority:
-      1. Live Admin Panel Setting (`topup_card_number`) if valid 16 digits.
+      1. Live Admin Panel Setting (`topup_card_number`) if valid 16 digits and not retired.
       2. Env / config default (`config.TOPUP_CARD_NUMBER`).
     """
+    retired = getattr(config, "RETIRED_TOPUP_CARD_NUMBERS", frozenset())
     fallback = _normalize_card_digits(getattr(config, "TOPUP_CARD_NUMBER", ""))
+    if not fallback or fallback in retired:
+        fallback = _normalize_card_digits(getattr(config, "DEFAULT_TOPUP_CARD_NUMBER", ""))
     own_session = session is None
     if own_session:
         session = get_session()
     try:
         raw = get_str_setting(session, "topup_card_number", "")
         digits = _normalize_card_digits(raw)
-        if len(digits) == 16:
+        if len(digits) == 16 and digits not in retired:
             return digits
     except Exception:
         pass

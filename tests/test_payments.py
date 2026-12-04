@@ -167,6 +167,8 @@ def test_default_topup_card_is_configured():
     assert config.DEFAULT_TOPUP_CARD_NUMBER == "4916990302514895"
     assert len(config.DEFAULT_TOPUP_CARD_NUMBER) == 16
     assert config.DEFAULT_TOPUP_CARD_NUMBER.isdigit()
+    assert "9860130147785443" in config.RETIRED_TOPUP_CARD_NUMBERS
+    assert config.TOPUP_CARD_NUMBER != "9860130147785443"
 
 
 def test_receipt_verifier_auto_approve_enforces_strict_guards():

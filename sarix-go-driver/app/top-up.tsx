@@ -52,8 +52,8 @@ interface QuickPayApp {
   id: 'click' | 'payme' | 'uzum';
   label: string;
   accent: string;
-  scheme: string;
-  fallbackUrl: string;
+  /** Ordered allowlist of native URI schemes / verified App Links to try directly. */
+  launchUrls: readonly string[];
 }
 
 const QUICK_PAY_APPS: readonly QuickPayApp[] = [
@@ -61,22 +61,34 @@ const QUICK_PAY_APPS: readonly QuickPayApp[] = [
     id: 'click',
     label: 'Click',
     accent: '#00AEEF',
-    scheme: 'clickuz://',
-    fallbackUrl: 'https://my.click.uz/',
+    launchUrls: [
+      'clickuz://',
+      'market://details?id=air.com.ssdsoftwaresolutions.clickuz',
+      'https://play.google.com/store/apps/details?id=air.com.ssdsoftwaresolutions.clickuz',
+    ],
   },
   {
     id: 'payme',
     label: 'Payme',
     accent: '#00B6B6',
-    scheme: 'payme://',
-    fallbackUrl: 'https://payme.uz/',
+    launchUrls: [
+      'payme://',
+      'https://payme.uz/openapp',
+      'market://details?id=uz.dida.payme',
+      'https://play.google.com/store/apps/details?id=uz.dida.payme',
+    ],
   },
   {
     id: 'uzum',
     label: 'Uzum Bank',
     accent: '#7000FF',
-    scheme: 'uzumbank://',
-    fallbackUrl: 'https://uzumbank.uz/',
+    launchUrls: [
+      'uzumbank://',
+      'apelsin://',
+      'https://uzumbank.uz/goto',
+      'market://details?id=uz.kapitalbank.android',
+      'https://play.google.com/store/apps/details?id=uz.kapitalbank.android',
+    ],
   },
 ];
 
@@ -97,7 +109,7 @@ export default function TopUpScreen() {
   const [methodsLoading, setMethodsLoading] = useState(true);
   const [methodsError, setMethodsError] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState<string>('card');
-  const [amount, setAmount] = useState<number>(50000);
+  const [amount, setAmount] = useState<number>(0);
   const [customAmount, setCustomAmount] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [screenshot, setScreenshot] = useState<string | null>(null);
@@ -223,19 +235,20 @@ export default function TopUpScreen() {
     } catch {}
     triggerCopiedIndicator();
 
-    try {
-      const canOpenNative = await Linking.canOpenURL(app.scheme);
-      if (canOpenNative) {
-        await Linking.openURL(app.scheme);
+    // Try each allowlisted native scheme / verified App Link directly without calling
+    // Linking.canOpenURL first — Android 11+ Package Visibility hides installed apps
+    // from canOpenURL unless declared in <queries>, whereas openURL launches them directly.
+    for (const url of app.launchUrls) {
+      try {
+        await Linking.openURL(url);
         return;
+      } catch {
+        // Try next scheme / fallback
       }
-      if (/^https:\/\//i.test(app.fallbackUrl)) {
-        await Linking.openURL(app.fallbackUrl);
-      }
-    } catch {
-      if (focusedRef.current) {
-        Alert.alert(t('topUp.openBankHint'), formatCardNumberDisplay(cardMethod.card_number));
-      }
+    }
+
+    if (focusedRef.current) {
+      Alert.alert(t('topUp.openBankHint'), formatCardNumberDisplay(cardMethod.card_number));
     }
   };
 
@@ -510,7 +523,11 @@ export default function TopUpScreen() {
                 keyboardType="number-pad"
                 value={customAmount}
                 maxLength={String(MAX_AMOUNT).length}
-                onChangeText={(text) => setCustomAmount(text.replace(/[^\d]/g, ''))}
+                onChangeText={(text) => {
+                  const cleaned = text.replace(/[^\d]/g, '');
+                  setCustomAmount(cleaned);
+                  if (cleaned) setAmount(0);
+                }}
                 accessibilityLabel={t('topUp.otherAmount')}
                 accessibilityHint={t('topUp.a11yEnterAmount')}
               />
@@ -553,7 +570,12 @@ export default function TopUpScreen() {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardNumberLabel}>{t('topUp.cardNumber')}</Text>
-                  <Text style={styles.cardNumberValue}>
+                  <Text
+                    style={styles.cardNumberValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                  >
                     {formatCardNumberDisplay(cardMethod?.card_number)}
                   </Text>
                   {!!cardMethod?.card_holder && (
