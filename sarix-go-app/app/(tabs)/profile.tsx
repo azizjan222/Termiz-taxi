@@ -338,7 +338,7 @@ export default function ProfileScreen() {
         </TouchableOpacity>
 
         <Text style={styles.version}>
-          {t('profile.version', { version: Constants.expoConfig?.version || '1.0.4' })}
+          {t('profile.version', { version: Constants.expoConfig?.version || '1.0.51' })}
         </Text>
       </ScrollView>
 

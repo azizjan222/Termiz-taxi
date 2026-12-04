@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sarix Go",
     "slug": "sarix-go-passenger",
-    "version": "1.0.4",
+    "version": "1.0.51",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "sarixgo",
@@ -19,7 +19,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "uz.sarixgo.passenger",
-      "buildNumber": "1.0.4",
+      "buildNumber": "1.0.51",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Sarix Go ilovasi sizning joylashuvingizni taksi buyurtmasi uchun kerak"
       }

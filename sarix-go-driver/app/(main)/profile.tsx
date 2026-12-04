@@ -452,7 +452,7 @@ export default function ProfileScreen() {
             <Text style={styles.logoutText}>{t('profile.logout')}</Text>
           </TouchableOpacity>
 
-          <Text style={styles.version}>{t('more.version')} {Constants.expoConfig?.version || '1.0.4'}</Text>
+          <Text style={styles.version}>{t('more.version')} {Constants.expoConfig?.version || '1.0.59'}</Text>
         </View>
       </ScrollView>
 

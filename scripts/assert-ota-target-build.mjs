@@ -28,8 +28,21 @@
  *   node ../scripts/assert-ota-target-build.mjs <channel>
  */
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const BUILD_LIST_LIMIT = 50;
+
+function compareSemver(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va !== vb) return va - vb;
+  }
+  return 0;
+}
 
 const channel = process.argv[2];
 if (!channel) {
@@ -159,3 +172,32 @@ console.log(
     `matching finished build(s). Newest: ${newest.id ?? 'unknown id'}` +
     `${newest.appVersion ? ` (app version ${newest.appVersion})` : ''}.`
 );
+
+// 4. Keep the OTA manifest's `expo.version` aligned with the highest matching binary on
+//    this channel. Native release workflows bump `expo.version` dynamically at build time
+//    (e.g. 1.0.59) without committing back to app.json. If an OTA publishes a stale lower
+//    version from git (e.g. 1.0.4), Expo Updates replaces `Constants.expoConfig.version`
+//    with that lower number and falsely triggers ForceUpdateModal on up-to-date installs.
+const SEMVER_RE = /^\d+\.\d+\.\d+$/;
+const highestBuildVersion = matching
+  .map((b) => (typeof b?.appVersion === 'string' ? b.appVersion.trim() : ''))
+  .filter((v) => SEMVER_RE.test(v))
+  .sort((a, b) => compareSemver(b, a))[0];
+
+const appJsonPath = path.join(process.cwd(), 'app.json');
+if (highestBuildVersion && fs.existsSync(appJsonPath)) {
+  const pkg = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+  const currentVersion = String(pkg?.expo?.version || '1.0.0').trim();
+  if (SEMVER_RE.test(currentVersion) && compareSemver(highestBuildVersion, currentVersion) > 0) {
+    pkg.expo.version = highestBuildVersion;
+    if (pkg.expo.ios && typeof pkg.expo.ios === 'object') {
+      pkg.expo.ios.buildNumber = highestBuildVersion;
+    }
+    fs.writeFileSync(appJsonPath, `${JSON.stringify(pkg, null, 2)}\n`);
+    console.log(
+      `Synced app.json expo.version ${currentVersion} -> ${highestBuildVersion} to match ` +
+        `channel "${channel}" build so OTA does not trigger false force-update prompts.`
+    );
+  }
+}
+

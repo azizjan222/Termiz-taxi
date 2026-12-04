@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sarix Driver",
     "slug": "sarix-go-driver",
-    "version": "1.0.4",
+    "version": "1.0.59",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "sarixgodriver",
@@ -19,7 +19,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "uz.sarixgo.driver",
-      "buildNumber": "1.0.4",
+      "buildNumber": "1.0.59",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Safar davomida yo'lovchi sizni xaritada ko'rib turishi uchun joylashuv kerak."
       }
