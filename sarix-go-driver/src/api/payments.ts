@@ -53,6 +53,8 @@ export interface TopupScreenshotResponse {
   payment_id: number;
   amount: number;
   status: 'pending' | 'approved' | 'rejected';
+  auto_approved?: boolean;
+  balance?: number;
   screenshot_url?: string;
   message: string;
 }

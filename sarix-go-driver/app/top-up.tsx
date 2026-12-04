@@ -48,6 +48,38 @@ const METHOD_COLORS: Record<PaymentMethod['id'], string> = {
   atmos: '#6C3CE9',
 };
 
+interface QuickPayApp {
+  id: 'click' | 'payme' | 'uzum';
+  label: string;
+  accent: string;
+  scheme: string;
+  fallbackUrl: string;
+}
+
+const QUICK_PAY_APPS: readonly QuickPayApp[] = [
+  {
+    id: 'click',
+    label: 'Click',
+    accent: '#00AEEF',
+    scheme: 'clickuz://',
+    fallbackUrl: 'https://my.click.uz/',
+  },
+  {
+    id: 'payme',
+    label: 'Payme',
+    accent: '#00B6B6',
+    scheme: 'payme://',
+    fallbackUrl: 'https://payme.uz/',
+  },
+  {
+    id: 'uzum',
+    label: 'Uzum Bank',
+    accent: '#7000FF',
+    scheme: 'uzumbank://',
+    fallbackUrl: 'https://uzumbank.uz/',
+  },
+];
+
 function formatCardNumberDisplay(raw?: string | null): string {
   if (!raw) return '—';
   const digits = raw.replace(/\s+/g, '');
@@ -70,14 +102,21 @@ export default function TopUpScreen() {
   const [loading, setLoading] = useState(false);
   const [screenshot, setScreenshot] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copiedToast, setCopiedToast] = useState(false);
 
   const aliveRef = useRef(true);
   const focusedRef = useRef(true);
+  const userPickedMethodRef = useRef(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
       focusedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -92,6 +131,14 @@ export default function TopUpScreen() {
       const list = rawList.filter((m) => (m.id as string) !== 'click' && (m.id as string) !== 'payme');
       setMethods(list);
       setMethodsError(false);
+      if (!userPickedMethodRef.current) {
+        const preferred =
+          list.find((m) => m.id === 'atmos' && !m.disabled && m.instant) ||
+          list.find((m) => !m.disabled);
+        if (preferred) {
+          setSelectedMethod(preferred.id);
+        }
+      }
     } catch {
       if (!aliveRef.current) return;
       setMethods([]);
@@ -111,6 +158,12 @@ export default function TopUpScreen() {
             if (res.status === 'approved' || res.status === 'rejected' || res.status === 'cancelled') {
               lastAtmosPaymentIdRef.current = null;
             }
+            if (res.status === 'approved' && focusedRef.current) {
+              Alert.alert(
+                t('topUp.autoApprovedTitle'),
+                t('topUp.autoApprovedBody', { amount: formatAmount(res.amount) })
+              );
+            }
           })
           .catch(() => {})
           .finally(() => {
@@ -123,7 +176,7 @@ export default function TopUpScreen() {
       return () => {
         focusedRef.current = false;
       };
-    }, [fetchMethods, loadDriver])
+    }, [fetchMethods, loadDriver, t])
   );
 
   const cardMethod = methods.find((m) => m.id === 'card');
@@ -140,6 +193,15 @@ export default function TopUpScreen() {
     return amount;
   };
 
+  const triggerCopiedIndicator = () => {
+    setCopiedToast(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      if (aliveRef.current) setCopiedToast(false);
+      copyTimerRef.current = null;
+    }, 2600);
+  };
+
   const copyCard = async () => {
     if (!cardMethod?.card_number) {
       Alert.alert(t('topUp.noCardTitle'), t('topUp.noCardBody'));
@@ -148,7 +210,33 @@ export default function TopUpScreen() {
     try {
       Clipboard?.setString?.(cardMethod.card_number);
     } catch {}
-    Alert.alert(t('topUp.copied'));
+    triggerCopiedIndicator();
+  };
+
+  const openQuickPayApp = async (app: QuickPayApp) => {
+    if (!cardMethod?.card_number) {
+      Alert.alert(t('topUp.noCardTitle'), t('topUp.noCardBody'));
+      return;
+    }
+    try {
+      Clipboard?.setString?.(cardMethod.card_number);
+    } catch {}
+    triggerCopiedIndicator();
+
+    try {
+      const canOpenNative = await Linking.canOpenURL(app.scheme);
+      if (canOpenNative) {
+        await Linking.openURL(app.scheme);
+        return;
+      }
+      if (/^https:\/\//i.test(app.fallbackUrl)) {
+        await Linking.openURL(app.fallbackUrl);
+      }
+    } catch {
+      if (focusedRef.current) {
+        Alert.alert(t('topUp.openBankHint'), formatCardNumberDisplay(cardMethod.card_number));
+      }
+    }
   };
 
   const pickScreenshot = async () => {
@@ -191,12 +279,21 @@ export default function TopUpScreen() {
       await loadDriver();
       if (aliveRef.current) setScreenshot(null);
       if (!focusedRef.current) return;
-      Alert.alert(
-        t('topUp.sentTitle'),
-        res.message || t('topUp.pendingNotice'),
-        [{ text: t('common.close'), onPress: () => router.back() }],
-        { cancelable: false }
-      );
+      if (res.status === 'approved' || res.auto_approved) {
+        Alert.alert(
+          t('topUp.autoApprovedTitle'),
+          t('topUp.autoApprovedBody', { amount: formatPrice(amt) }),
+          [{ text: t('common.close'), onPress: () => router.back() }],
+          { cancelable: false }
+        );
+      } else {
+        Alert.alert(
+          t('topUp.sentTitle'),
+          res.message || t('topUp.pendingNotice'),
+          [{ text: t('common.close'), onPress: () => router.back() }],
+          { cancelable: false }
+        );
+      }
     } catch (e: any) {
       if (!focusedRef.current) return;
       Alert.alert(t('common.error'), describeApiError(e, t));
@@ -269,7 +366,11 @@ export default function TopUpScreen() {
           isSelected && styles.methodCardSelected,
           method.disabled && styles.methodCardDisabled,
         ]}
-        onPress={() => !method.disabled && setSelectedMethod(method.id)}
+        onPress={() => {
+          if (method.disabled) return;
+          userPickedMethodRef.current = true;
+          setSelectedMethod(method.id);
+        }}
         activeOpacity={0.85}
         disabled={method.disabled}
         accessibilityRole="button"
@@ -285,10 +386,18 @@ export default function TopUpScreen() {
           />
         </View>
         <View style={styles.methodInfo}>
-          <Text style={styles.methodName}>
-            {method.name}
-            {method.disabled && ` ${t('topUp.comingSoon')}`}
-          </Text>
+          <View style={styles.methodNameRow}>
+            <Text style={styles.methodName} numberOfLines={1}>
+              {method.name}
+              {method.disabled && ` ${t('topUp.comingSoon')}`}
+            </Text>
+            {method.instant && !method.disabled && (
+              <View style={styles.instantBadge}>
+                <Icon name="payout" size={11} color="#047857" />
+                <Text style={styles.instantBadgeText}>{t('topUp.instantBadge')}</Text>
+              </View>
+            )}
+          </View>
           <Text style={styles.methodDesc} numberOfLines={2}>
             {method.description}
           </Text>
@@ -451,17 +560,40 @@ export default function TopUpScreen() {
                     <Text style={styles.cardHolder}>{cardMethod.card_holder}</Text>
                   )}
                 </View>
-                <View style={styles.copyBadge}>
+                <View style={[styles.copyBadge, copiedToast && styles.copyBadgeCopied]}>
                   <IconText
-                    name="document"
+                    name={copiedToast ? 'check' : 'document'}
                     size={14}
-                    color={colors.primary}
-                    textStyle={styles.copyBtn}
+                    color={copiedToast ? '#047857' : colors.primary}
+                    textStyle={[styles.copyBtn, copiedToast && styles.copyBtnCopied]}
                   >
-                    {t('topUp.copy')}
+                    {copiedToast ? t('topUp.copiedShort') : t('topUp.copy')}
                   </IconText>
                 </View>
               </TouchableOpacity>
+
+              {cardReady && (
+                <View style={styles.quickPayWrap}>
+                  <Text style={styles.quickPayHint}>{t('topUp.quickPayHint')}</Text>
+                  <View style={styles.quickPayRow}>
+                    {QUICK_PAY_APPS.map((bank) => (
+                      <TouchableOpacity
+                        key={bank.id}
+                        style={styles.quickPayBtn}
+                        onPress={() => openQuickPayApp(bank)}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                        accessibilityLabel={bank.label}
+                      >
+                        <View style={[styles.quickPayDot, { backgroundColor: bank.accent }]} />
+                        <Text style={styles.quickPayLabel} numberOfLines={1}>
+                          {bank.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              )}
 
               {!cardReady && !methodsLoading && (
                 <View style={styles.noCardBox}>
@@ -480,7 +612,9 @@ export default function TopUpScreen() {
               <View style={styles.stepDivider} />
 
               <Text style={styles.sectionTitle}>{t('topUp.step2')}</Text>
-              <Text style={styles.cardHint}>{t('topUp.cardHint')}</Text>
+              <Text style={styles.cardHint}>
+                {cardMethod?.instant ? t('topUp.cardHintAuto') : t('topUp.cardHint')}
+              </Text>
 
               {screenshot ? (
                 <View style={styles.screenshotPreviewWrap}>
@@ -776,7 +910,27 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.white,
   },
   methodInfo: { flex: 1, marginRight: spacing.sm },
-  methodName: { ...typography.bodyBold, color: colors.text, fontWeight: '800' },
+  methodNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  methodName: { ...typography.bodyBold, color: colors.text, fontWeight: '800', flexShrink: 1 },
+  instantBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  instantBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#047857',
+  },
   methodDesc: { ...typography.small, color: colors.textSecondary, marginTop: 2 },
   radio: {
     width: 22,
@@ -822,7 +976,47 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 8,
     borderRadius: radius.pill,
   },
+  copyBadgeCopied: {
+    backgroundColor: '#D1FAE5',
+  },
   copyBtn: { ...typography.small, color: colors.primary, fontWeight: '800' },
+  copyBtnCopied: { color: '#047857' },
+  quickPayWrap: {
+    marginTop: spacing.sm,
+    gap: 8,
+  },
+  quickPayHint: {
+    ...typography.small,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  quickPayRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  quickPayBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+  },
+  quickPayDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  quickPayLabel: {
+    ...typography.small,
+    color: colors.text,
+    fontWeight: '700',
+  },
   cardHint: {
     ...typography.small,
     color: colors.textSecondary,

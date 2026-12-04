@@ -16,10 +16,9 @@ from app.bot import keyboards as kb
 from app.bot.access import is_admin, money
 from app.bot.state import ADMIN_ID
 from app.bot.store import store
+from app.services.dynamic_settings import get_topup_card_number
 
 logger = logging.getLogger("sarixgo.bot.payments")
-
-_CARD = config.TOPUP_CARD_NUMBER
 
 
 def _audit_payment_admin(session, update: Update, action: str, payment, **details):
@@ -42,7 +41,7 @@ def _audit_payment_admin(session, update: Update, action: str, payment, **detail
 async def cabinet_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    if not _CARD:
+    if not get_topup_card_number():
         await query.message.reply_text(
             "To'lov kartasi hozircha sozlanmagan. Administratorga murojaat qiling."
         )
@@ -70,7 +69,8 @@ async def handle_custom_amount(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 async def _prompt_receipt(message, context, amount: int):
-    if not _CARD:
+    card_number = get_topup_card_number()
+    if not card_number:
         await message.reply_text("To'lov kartasi sozlanmagan.")
         return
     if amount < config.TOPUP_MIN_AMOUNT or amount > config.TOPUP_MAX_AMOUNT:
@@ -81,9 +81,10 @@ async def _prompt_receipt(message, context, amount: int):
         return
     context.user_data["topup_amount"] = amount
     context.user_data["topup_step"] = "receipt"
+    formatted_card = " ".join(card_number[i:i + 4] for i in range(0, len(card_number), 4))
     await message.reply_text(
         f"Summa: <b>{money(amount)} so'm</b>\n\n"
-        f"💳 Karta:\n<code>{_CARD}</code>\n\n"
+        f"💳 Karta:\n<code>{formatted_card}</code>\n\n"
         "📸 To'lab, chekni yuboring.",
         parse_mode="HTML")
 

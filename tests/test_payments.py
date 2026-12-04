@@ -161,3 +161,47 @@ def test_request_body_limit_admits_a_full_size_screenshot():
     app = create_app()
 
     assert app._client_max_size > TOPUP_MAX_FILE_SIZE
+
+
+def test_default_topup_card_is_configured():
+    assert config.DEFAULT_TOPUP_CARD_NUMBER == "4916990302514895"
+    assert len(config.DEFAULT_TOPUP_CARD_NUMBER) == 16
+    assert config.DEFAULT_TOPUP_CARD_NUMBER.isdigit()
+
+
+def test_receipt_verifier_auto_approve_enforces_strict_guards():
+    from app.services.receipt_verifier import (
+        ReceiptVerification,
+        can_auto_approve,
+        format_ai_admin_note,
+    )
+
+    valid = ReceiptVerification(
+        is_receipt=True,
+        status_success=True,
+        detected_amount=50_000,
+        card_last4="4895",
+        transaction_ref="TX123456",
+        confidence=0.96,
+        reason="ok",
+    )
+    assert can_auto_approve(valid, 50_000, "4916990302514895", 200_000) is True
+    # Amount mismatch must fail closed.
+    assert can_auto_approve(valid, 100_000, "4916990302514895", 200_000) is False
+    # Different target card last4 must fail closed.
+    assert can_auto_approve(valid, 50_000, "8600000000001234", 200_000) is False
+    # Over max auto-approve cap must fail closed.
+    assert can_auto_approve(valid, 50_000, "4916990302514895", 30_000) is False
+    # Low confidence must fail closed.
+    low_conf = ReceiptVerification(**{**valid.__dict__, "confidence": 0.85})
+    assert can_auto_approve(low_conf, 50_000, "4916990302514895", 200_000) is False
+    # Failed transfer status must fail closed.
+    failed = ReceiptVerification(**{**valid.__dict__, "status_success": False})
+    assert can_auto_approve(failed, 50_000, "4916990302514895", 200_000) is False
+    # Admin note must escape HTML tags from untrusted AI output.
+    injected = ReceiptVerification(**{**low_conf.__dict__, "reason": "<b>Evil</b>"})
+    note = format_ai_admin_note(injected, 50_000, "4916990302514895")
+    assert "<b>Evil</b>" not in note
+    assert "&lt;b&gt;Evil&lt;/b&gt;" in note
+
+

@@ -1325,6 +1325,31 @@ o'qiydi. Bo'sh qoldirmang.</p>
 </div>
 </div></div>
 
+<div class="card mb-3 border-success"><div class="card-body">
+<h6 class="mb-3">💳 Hisob to'ldirish kartasi va Avto-tasdiqlash</h6>
+<div class="mb-3">
+<label class="form-label">Qabul qiluvchi karta raqami (16 ta raqam)</label>
+<input type="text" class="form-control" id="set-topup-card" placeholder="4916 9903 0251 4895" maxlength="24">
+<div class="form-text">Haydovchi ilovasi va Telegram botda darhol yangilanadi.</div>
+</div>
+<div class="mb-3">
+<label class="form-label">Karta egasi ismi (ixtiyoriy)</label>
+<input type="text" class="form-control" id="set-topup-holder" placeholder="Masalan: AZIZJON X." maxlength="80">
+</div>
+<div class="form-check mb-2">
+<input class="form-check-input" type="checkbox" id="set-ai-auto-approve">
+<label class="form-check-label" for="set-ai-auto-approve">
+🤖 AI orqali cheklarni avtomatik tasdiqlash
+</label>
+<div class="form-text" id="set-ai-vision-status">AI chekdagi summa va karta oxirgi 4 raqamini tekshiradi. Faqat 92%+ aniq mos kelganda avtomatik tushiradi, shubhali cheklar adminga yuboriladi.</div>
+</div>
+<div class="mb-2">
+<label class="form-label">Avto-tasdiqlash maksimal summasi (so'm)</label>
+<input type="number" class="form-control" id="set-ai-auto-max" placeholder="200000">
+<div class="form-text">Bundan katta summalar har doim admin tasdig'iga yuboriladi.</div>
+</div>
+</div></div>
+
 <div class="card mb-3"><div class="card-body">
 <h6 class="mb-3">🎁 Bepul sinov</h6>
 <div class="mb-3">
@@ -1438,7 +1463,8 @@ const SETTING_FIELDS=[
 ['set-ref-referrer','referral_referrer_bonus'],
 ['set-ref-new','referral_new_user_bonus'],
 ['set-ref-rides','referral_new_user_max_rides'],
-['set-ref-max','referral_max_rewarded']
+['set-ref-max','referral_max_rewarded'],
+['set-ai-auto-max','ai_topup_auto_max_amount']
 ];
 const VERSION_FIELDS=[
 ['set-passenger-min-version','passenger_min_version'],
@@ -1451,6 +1477,10 @@ const MAINTENANCE_FIELDS=[
 ['set-maintenance','maintenance_mode','Telegram bot'],
 ['set-maintenance-apps','maintenance_mode_apps','mobil ilovalar']
 ];
+function fmtCard(v){
+const d=String(v||'').replace(/\\D/g,'');
+return d.replace(/(\\d{4})(?=\\d)/g,'$1 ');
+}
 function loadSettings(){
 fetch('/admin/api/settings').then(r=>r.json()).then(d=>{
 if(!d||d.error){adminError(d&&d.error?d.error:'Sozlamalarni yuklab bo\\'lmadi');return;}
@@ -1458,6 +1488,16 @@ if(!d||d.error){adminError(d&&d.error?d.error:'Sozlamalarni yuklab bo\\'lmadi');
 // 0% commission as 10% — then the next Save wrote that 10% back.
 SETTING_FIELDS.forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=d[key]??'';});
 VERSION_FIELDS.forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=d[key]??'1.0.0';});
+const cardEl=document.getElementById('set-topup-card');
+if(cardEl)cardEl.value=fmtCard(d.topup_card_number||'');
+const holderEl=document.getElementById('set-topup-holder');
+if(holderEl)holderEl.value=d.topup_card_holder||'';
+const aiEl=document.getElementById('set-ai-auto-approve');
+if(aiEl)aiEl.checked=!!d.ai_topup_auto_approve;
+const aiNote=document.getElementById('set-ai-vision-status');
+if(aiNote&&!d.ai_vision_configured){
+aiNote.textContent='⚠️ Avto-tasdiqlash ishlashi uchun Railway sozlamalarida OPENAI_API_KEY kiritilgan bo\\'lishi kerak.';
+}
 const used=document.getElementById('set-trial-used');
 if(used)used.textContent=fmtNum(d.free_trial_granted_count);
 MAINTENANCE_FIELDS.forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.checked=!!d[key];});
@@ -1481,6 +1521,16 @@ const raw=String(el.value).trim().replace(/^[vV]/,'');
 if(!/^\\d+\\.\\d+\\.\\d+$/.test(raw)){out.innerHTML='<div class="alert alert-danger">"'+esc(el.previousElementSibling?el.previousElementSibling.textContent:key)+'" versiya formati xato (masalan: 1.0.3)</div>';el.focus();return;}
 body[key]=raw;
 }
+const cardEl=document.getElementById('set-topup-card');
+if(cardEl){
+const digits=String(cardEl.value||'').replace(/\\D/g,'');
+if(digits&&digits.length!==16){out.innerHTML='<div class="alert alert-danger">Karta raqami aniq 16 ta raqamdan iborat bo\\'lishi kerak</div>';cardEl.focus();return;}
+body.topup_card_number=digits;
+}
+const holderEl=document.getElementById('set-topup-holder');
+if(holderEl)body.topup_card_holder=String(holderEl.value||'').trim();
+const aiEl=document.getElementById('set-ai-auto-approve');
+if(aiEl)body.ai_topup_auto_approve=!!aiEl.checked;
 // Confirm ONCE, listing exactly what is being paused. Two separate confirms for two
 // checkboxes trained the operator to click through them, which defeats the point.
 const turningOn=[];

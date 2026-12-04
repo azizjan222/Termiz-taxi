@@ -17,8 +17,20 @@ from app import config
 from app.api.drivers import require_driver
 from app.database import get_session
 from app.models import BalanceTransaction, Driver, Payment
+from app.services.dynamic_settings import (
+    get_ai_topup_auto_max_amount,
+    get_topup_card_holder,
+    get_topup_card_number,
+    is_ai_topup_auto_approve_enabled,
+)
+from app.services.receipt_verifier import (
+    can_auto_approve,
+    format_ai_admin_note,
+    verify_receipt_image,
+)
 
 logger = logging.getLogger(__name__)
+MAX_AI_AUTO_TOPUPS_PER_DAY = 5
 
 # Payment receipts are identity/financial documents and must never be public uploads.
 TOPUP_UPLOAD_DIR = Path(config.UPLOAD_DIR) / "private" / "receipts"
@@ -228,32 +240,48 @@ async def list_methods(request: web.Request) -> web.Response:
     """GET /api/payments/methods - list available top-up methods."""
     methods = []
 
-    # Manual card — only offered when a top-up card number is configured (via env).
-    if config.TOPUP_CARD_NUMBER:
+    card_number = get_topup_card_number()
+    card_holder = get_topup_card_holder()
+    ai_auto_ready = bool(is_ai_topup_auto_approve_enabled() and (config.OPENAI_API_KEY or "").strip())
+
+    # Atmos (Uzcard / Humo / Visa) — active when ATMOS_ENABLED=true and credentials are set.
+    # Listed first when active so drivers see instant automated acquiring at the top.
+    atmos_ready = _atmos_is_configured()
+    if atmos_ready:
+        methods.append({
+            "id": "atmos",
+            "name": "Atmos (Uzcard / Humo)",
+            "icon": "🏧",
+            "description": "Uzcard va Humo orqali tezkor avto-to'ldirish",
+            "instant": True,
+            "disabled": False,
+        })
+
+    # Card transfer (with quick bank launch + AI check / optional auto-approval).
+    if card_number:
         methods.append({
             "id": "card",
             "name": "Karta orqali",
             "icon": "💳",
-            "description": "Kartaga to'lab, chekni ilovada yuklaysiz",
-            "card_number": config.TOPUP_CARD_NUMBER,
-            "card_holder": config.TOPUP_CARD_HOLDER,
-            "instant": False,
+            "description": (
+                "Kartaga o'tkazib chek yuklang — avto-tekshiruv orqali darhol tushadi"
+                if ai_auto_ready
+                else "Click, Payme yoki Uzum orqali o'tkazib, chekni yuklaysiz"
+            ),
+            "card_number": card_number,
+            "card_holder": card_holder,
+            "instant": ai_auto_ready,
         })
 
-    # Atmos (Uzcard / Humo / Visa) — active when ATMOS_ENABLED=true and credentials are set.
-    atmos_ready = _atmos_is_configured()
-    methods.append({
-        "id": "atmos",
-        "name": "Atmos (Uzcard / Humo)",
-        "icon": "🏧",
-        "description": (
-            "Uzcard va Humo orqali avto-to'ldirish"
-            if atmos_ready
-            else "Tez orada qo'shiladi"
-        ),
-        "instant": True,
-        "disabled": not atmos_ready,
-    })
+    if not atmos_ready:
+        methods.append({
+            "id": "atmos",
+            "name": "Atmos (Uzcard / Humo)",
+            "icon": "🏧",
+            "description": "Tez orada qo'shiladi",
+            "instant": True,
+            "disabled": True,
+        })
 
     return web.json_response({"methods": methods})
 
@@ -1240,12 +1268,81 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
 
     stored_path = f"private/receipts/{new_filename}"
 
-    # Create a pending payment row.
+    # Read active card and optional AI vision pre-check before persisting.
+    active_card = get_topup_card_number()
+    ai_verification = None
+    try:
+        ai_verification = await verify_receipt_image(
+            file_bytes=file_bytes,
+            file_ext=file_ext,
+            expected_amount=amount,
+            expected_card_number=active_card,
+        )
+    except Exception:
+        logger.warning("AI receipt check failed unexpectedly; falling back to manual review", exc_info=True)
+        ai_verification = None
+
+    ai_auto_enabled = is_ai_topup_auto_approve_enabled()
+    ai_auto_max = get_ai_topup_auto_max_amount()
+    ai_eligible = ai_auto_enabled and can_auto_approve(
+        ai_verification,
+        expected_amount=amount,
+        expected_card_number=active_card,
+        max_auto_amount=ai_auto_max,
+    )
+
+    # Create a pending payment row (and atomically auto-approve only if every guard passes).
+    auto_approved = False
+    credited_driver = None
+    credited_amount = amount
+    credited_bonus = 0
+    new_balance = driver.balance or 0
+
     session = get_session()
     try:
+        tx_ref_key = (
+            f"ai_ref:{ai_verification.transaction_ref}"
+            if (ai_eligible and ai_verification and ai_verification.transaction_ref)
+            else None
+        )
+        if ai_eligible:
+            # Anti-replay guard on extracted transaction reference (blocks re-encoded/cropped copies).
+            if tx_ref_key:
+                existing_ref = (
+                    session.query(Payment)
+                    .filter(
+                        Payment.provider == "manual_app",
+                        Payment.provider_transaction_id == tx_ref_key,
+                        Payment.status.in_(["pending", "processing", "approved"]),
+                    )
+                    .first()
+                )
+                if existing_ref:
+                    file_path.unlink(missing_ok=True)
+                    return web.json_response(
+                        {"error": "Bu to'lov cheki avval yuborilgan", "code": "duplicate_receipt"},
+                        status=409,
+                    )
+            # Daily velocity cap per driver for AI auto-approvals.
+            day_ago = datetime.utcnow() - timedelta(hours=24)
+            recent_auto_count = (
+                session.query(Payment)
+                .filter(
+                    Payment.driver_id == driver.id,
+                    Payment.provider == "manual_app",
+                    Payment.status == "approved",
+                    Payment.provider_transaction_id.like("ai_%"),
+                    Payment.created_at >= day_ago,
+                )
+                .count()
+            )
+            if recent_auto_count >= MAX_AI_AUTO_TOPUPS_PER_DAY:
+                ai_eligible = False
+
         payment = Payment(
             driver_id=driver.id,
             provider="manual_app",
+            provider_transaction_id=tx_ref_key if ai_eligible else None,
             amount=amount,
             status="pending",
             photo_file_id=stored_path,
@@ -1258,17 +1355,80 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             session.rollback()
             file_path.unlink(missing_ok=True)
             return web.json_response(
-                {"error": "Bu to'lov cheki avval yuborilgan"}, status=409
+                {"error": "Bu to'lov cheki avval yuborilgan", "code": "duplicate_receipt"},
+                status=409,
             )
         session.refresh(payment)
         payment_id = payment.id
         drv_name = driver.first_name or ""
         drv_phone = driver.phone or ""
         drv_tg = driver.telegram_id
+
+        if ai_eligible:
+            if not payment.provider_transaction_id:
+                payment.provider_transaction_id = f"ai_auto:{payment_id}"
+            credited = credit_driver_payment(session, payment)
+            if credited:
+                credited_amount, credited_bonus, credited_driver = credited
+                new_balance = credited_driver.balance or 0
+                session.commit()
+                auto_approved = True
     finally:
         session.close()
 
-    # Send the screenshot to the admin via the bot with Approve/Reject buttons.
+    amount_str = f"{amount:,}".replace(",", " ")
+    ai_note = format_ai_admin_note(ai_verification, amount, active_card)
+
+    if auto_approved:
+        # Notify driver over WebSocket + Push (best-effort).
+        if credited_driver is not None:
+            await _notify_driver_topup_credited(credited_driver, credited_amount, credited_bonus)
+            try:
+                from app.services.push import notify_balance_topup
+                s_push = get_session()
+                try:
+                    await notify_balance_topup(s_push, credited_driver.id, credited_amount, credited_bonus)
+                finally:
+                    s_push.close()
+            except Exception:
+                logger.debug("AI auto-topup push failed", exc_info=True)
+
+        # Forward audit copy to admin on Telegram (best-effort; payment is already committed).
+        bot = request.app.get("bot")
+        if bot is not None and config.ADMIN_ID:
+            try:
+                bal_str = f"{new_balance:,}".replace(",", " ")
+                audit_caption = (
+                    "🤖 <b>AVTO-TASDIQLANDI (ILOVA)</b>\n"
+                    f"👤 {drv_name}\n"
+                    f"🆔 <code>{drv_tg}</code>\n"
+                    f"📞 {drv_phone}\n"
+                    f"💰 +{amount_str} so'm (Balans: {bal_str} so'm)\n"
+                    f"🧷 Payment #{payment_id}"
+                    f"{ai_note}"
+                )
+                with open(file_path, "rb") as photo:
+                    await bot.send_photo(
+                        config.ADMIN_ID,
+                        photo=photo,
+                        caption=audit_caption,
+                        parse_mode="HTML",
+                    )
+            except Exception as e:
+                logger.warning("AI auto-topup admin audit photo failed for payment %s: %s", payment_id, e)
+
+        return web.json_response({
+            "success": True,
+            "payment_id": payment_id,
+            "amount": amount,
+            "status": "approved",
+            "auto_approved": True,
+            "balance": new_balance,
+            "receipt_uploaded": True,
+            "message": "To'lov cheki tasdiqlandi! Balansingiz avtomatik to'ldirildi.",
+        })
+
+    # Manual review path: send the screenshot to the admin via the bot with Approve/Reject buttons.
     bot = request.app.get("bot")
     if bot is None:
         logger.error("topup: bot is not available on app context")
@@ -1291,7 +1451,6 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             [InlineKeyboardButton("✅ Tasdiqlash", callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}")],
             [InlineKeyboardButton("❌ Rad etish", callback_data=f"{APP_TOPUP_NO_PREFIX}{payment_id}")],
         ])
-        amount_str = f"{amount:,}".replace(",", " ")
         caption = (
             "🧾 <b>YANGI TO'LOV (ILOVA)</b>\n"
             f"👤 {drv_name}\n"
@@ -1299,6 +1458,7 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             f"📞 {drv_phone}\n"
             f"💰 {amount_str} so'm\n"
             f"🧷 Payment #{payment_id}"
+            f"{ai_note}"
         )
         with open(file_path, "rb") as photo:
             await bot.send_photo(
@@ -1327,6 +1487,7 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
         "payment_id": payment_id,
         "amount": amount,
         "status": "pending",
+        "auto_approved": False,
         "receipt_uploaded": True,
         "message": "To'lov skrinshoti yuborildi. Admin tasdiqlashini kuting.",
     })

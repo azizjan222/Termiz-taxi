@@ -571,10 +571,19 @@ ATMOS_CHECKOUT_URL = _get(
     "ATMOS_CHECKOUT_URL", "https://checkout.pays.uz/invoice/get"
 ).rstrip("/")
 
-# Manual card top-up. No hardcoded default — the card number is configured via env
-# (never committed to the repo). When unset, the manual-card top-up method is hidden.
-TOPUP_CARD_NUMBER = _get("TOPUP_CARD_NUMBER", "")
-TOPUP_CARD_HOLDER = _get("TOPUP_CARD_HOLDER", "")
+# Manual card top-up (public receiving card shown to drivers in app & bot).
+# Can also be updated live from Admin Panel -> Sozlamalar without redeploying.
+DEFAULT_TOPUP_CARD_NUMBER = "4916990302514895"
+TOPUP_CARD_NUMBER = _get("TOPUP_CARD_NUMBER", DEFAULT_TOPUP_CARD_NUMBER).replace(" ", "").strip()
+TOPUP_CARD_HOLDER = _get("TOPUP_CARD_HOLDER", "").strip()
+
+# Optional AI vision pre-check / auto-approval for card top-up screenshots.
+# Off by default (fail-safe): when disabled, AI only adds a verification hint for admin.
+# When enabled (or toggled on in Admin Panel -> Sozlamalar) and OPENAI_API_KEY is set,
+# receipts with exact amount + recipient card last-4 match and >= 0.92 confidence
+# up to AI_TOPUP_AUTO_MAX_AMOUNT are credited automatically.
+AI_TOPUP_AUTO_APPROVE = _get_bool("AI_TOPUP_AUTO_APPROVE", False)
+AI_TOPUP_AUTO_MAX_AMOUNT = _get_int("AI_TOPUP_AUTO_MAX_AMOUNT", 200_000)
 
 
 

@@ -235,3 +235,76 @@ def get_driver_min_version(session=None) -> str:
     return _read_version("driver_min_version", default, session=session)
 
 
+# ============= Top-up card & AI receipt verification (admin-editable) =============
+
+def _normalize_card_digits(raw: str) -> str:
+    return "".join(ch for ch in str(raw or "") if ch.isdigit())
+
+
+def get_topup_card_number(session=None) -> str:
+    """Active 16-digit card number for driver balance top-ups.
+
+    Priority:
+      1. Live Admin Panel Setting (`topup_card_number`) if valid 16 digits.
+      2. Env / config default (`config.TOPUP_CARD_NUMBER`).
+    """
+    fallback = _normalize_card_digits(getattr(config, "TOPUP_CARD_NUMBER", ""))
+    own_session = session is None
+    if own_session:
+        session = get_session()
+    try:
+        raw = get_str_setting(session, "topup_card_number", "")
+        digits = _normalize_card_digits(raw)
+        if len(digits) == 16:
+            return digits
+    except Exception:
+        pass
+    finally:
+        if own_session:
+            session.close()
+    return fallback
+
+
+def get_topup_card_holder(session=None) -> str:
+    """Optional card holder display name (admin key `topup_card_holder`)."""
+    fallback = str(getattr(config, "TOPUP_CARD_HOLDER", "") or "").strip()
+    own_session = session is None
+    if own_session:
+        session = get_session()
+    try:
+        row = session.query(Setting).filter_by(key="topup_card_holder").first()
+        if row is not None and row.value is not None:
+            return str(row.value).strip()
+    except Exception:
+        pass
+    finally:
+        if own_session:
+            session.close()
+    return fallback
+
+
+def is_ai_topup_auto_approve_enabled(session=None) -> bool:
+    """Whether verified receipt screenshots may be auto-credited (fail-safe False)."""
+    default = bool(getattr(config, "AI_TOPUP_AUTO_APPROVE", False))
+    if session is not None:
+        return get_bool_setting(session, "ai_topup_auto_approve", default)
+    s = get_session()
+    try:
+        return get_bool_setting(s, "ai_topup_auto_approve", default)
+    finally:
+        s.close()
+
+
+def get_ai_topup_auto_max_amount(session=None) -> int:
+    """Upper cap (UZS) for a single AI auto-approved receipt top-up."""
+    default = int(getattr(config, "AI_TOPUP_AUTO_MAX_AMOUNT", 200_000))
+    if session is not None:
+        return get_int_setting(session, "ai_topup_auto_max_amount", default, lo=1000, hi=5_000_000)
+    s = get_session()
+    try:
+        return get_int_setting(s, "ai_topup_auto_max_amount", default, lo=1000, hi=5_000_000)
+    finally:
+        s.close()
+
+
+
