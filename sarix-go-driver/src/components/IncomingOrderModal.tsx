@@ -14,6 +14,12 @@ import { useTranslation } from 'react-i18next';
 
 import { type DriverOrder } from '../api/driver';
 import { Icon, IconText, type IconName } from './Icon';
+import {
+  derivePickup,
+  formatDistance,
+  haversineMeters,
+  type Coords,
+} from './driverMap.helpers';
 import { typography, spacing, radius } from '../theme';
 import { AcceptButton } from './AcceptButton';
 import type { ThemeColors } from '../theme/colors-themed';
@@ -31,6 +37,8 @@ interface Props {
   accepting: boolean;
   /** True during the free trial — commission is shown as a struck-through bonus. */
   onFreeTrial?: boolean;
+  /** Optional driver GPS coordinates to display pickup distance. */
+  driverCoords?: Coords | null;
   onAccept: () => void;
   onDismiss: () => void;
 }
@@ -47,7 +55,7 @@ const serviceIcon = (type: string): IconName =>
  * big Accept / Skip actions. Auto-dismisses after COUNTDOWN_SEC.
  */
 export const IncomingOrderModal: React.FC<Props> = ({
-  visible, order, colors, accepting, onFreeTrial, onAccept, onDismiss,
+  visible, order, colors, accepting, onFreeTrial, driverCoords, onAccept, onDismiss,
 }) => {
   const { t } = useTranslation();
   const styles = React.useMemo(() => createStyles(colors), [colors]);
@@ -119,6 +127,12 @@ export const IncomingOrderModal: React.FC<Props> = ({
   const discount = (order.bonus_used ?? 0) + (order.promo_discount ?? 0);
   const payable = order.payable ?? order.price;
   const hasDiscount = !isParcel && discount > 0;
+  const pickupCoords = derivePickup(order);
+  const pickupMeters =
+    driverCoords && pickupCoords ? haversineMeters(driverCoords, pickupCoords) : NaN;
+  const pickupDistanceLabel = Number.isFinite(pickupMeters)
+    ? formatDistance(pickupMeters, { km: t('more.unitKm'), m: t('more.unitM') })
+    : null;
   const countdownWidth = countdown.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
 
   return (
@@ -258,10 +272,17 @@ export const IncomingOrderModal: React.FC<Props> = ({
             <View style={styles.chip}>
               <Text style={styles.chipText}>
                 {order.payment_method === 'card' || (order.note || '').toLowerCase().includes('karta')
-                  ? '💳 Karta'
-                  : '💵 Naqd pul'}
+                  ? `💳 ${t('order.paymentCard')}`
+                  : `💵 ${t('order.paymentCash')}`}
               </Text>
             </View>
+            {pickupDistanceLabel && (
+              <View style={[styles.chip, { backgroundColor: colors.primary50 }]}>
+                <IconText name="location" size={13} color={colors.primary} textStyle={[styles.chipText, { color: colors.primary, fontWeight: '700' }]}>
+                  {pickupDistanceLabel}
+                </IconText>
+              </View>
+            )}
           </View>
 
           {/* Price + commission */}

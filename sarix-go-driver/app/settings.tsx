@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import * as Notifications from 'expo-notifications';
 
 import { Icon, IconText, type IconName } from '../src/components/Icon';
 import { changeLanguage, SUPPORTED_LANGUAGES, SupportedLanguage } from '../src/i18n';
+import { playNewOrderAlert } from '../src/services/notifications';
 import { useThemeStore, type ThemeMode } from '../src/store/theme';
 import { typography, spacing, radius } from '../src/theme';
 
@@ -19,6 +21,8 @@ export default function SettingsScreen() {
   const [currentLang, setCurrentLang] = useState<SupportedLanguage>(
     (i18n.language as SupportedLanguage) || 'uz'
   );
+  const [testingSound, setTestingSound] = useState(false);
+  const [soundTestState, setSoundTestState] = useState<'idle' | 'ok' | 'denied'>('idle');
 
   const THEMES: { mode: ThemeMode; label: string; icon: IconName }[] = [
     { mode: 'auto', label: t('settings.themeAuto'), icon: 'themeAuto' },
@@ -29,6 +33,29 @@ export default function SettingsScreen() {
   const handleLanguageChange = async (code: SupportedLanguage) => {
     await changeLanguage(code);
     setCurrentLang(code);
+  };
+
+  const handleTestNotificationSound = async () => {
+    if (testingSound) return;
+    setTestingSound(true);
+    try {
+      const perm = await Notifications.getPermissionsAsync();
+      let granted = perm.status === 'granted';
+      if (!granted && perm.canAskAgain !== false) {
+        const req = await Notifications.requestPermissionsAsync();
+        granted = req.status === 'granted';
+      }
+      if (!granted) {
+        setSoundTestState('denied');
+        return;
+      }
+      await playNewOrderAlert();
+      setSoundTestState('ok');
+    } catch {
+      setSoundTestState('denied');
+    } finally {
+      setTestingSound(false);
+    }
   };
 
   return (
@@ -98,6 +125,64 @@ export default function SettingsScreen() {
           })}
         </View>
 
+        {/* Order sound & notification self-test */}
+        <IconText
+          name="notification"
+          size={14}
+          color={colors.textSecondary}
+          textStyle={[styles.sectionTitle, { color: colors.textSecondary }]}
+        >
+          {t('settings.soundTestSection')}
+        </IconText>
+        <View style={[styles.card, { backgroundColor: colors.background, padding: spacing.md }]}>
+          <Text style={[styles.soundDesc, { color: colors.textSecondary }]}>
+            {t('settings.soundTestDesc')}
+          </Text>
+          <TouchableOpacity
+            style={[styles.soundTestBtn, { backgroundColor: colors.primary }]}
+            onPress={handleTestNotificationSound}
+            disabled={testingSound}
+            activeOpacity={0.85}
+          >
+            {testingSound ? (
+              <ActivityIndicator size="small" color={colors.textOnPrimary} />
+            ) : (
+              <>
+                <Icon name="notification" size={18} color={colors.textOnPrimary} />
+                <Text style={[styles.soundTestBtnText, { color: colors.textOnPrimary }]}>
+                  {t('settings.soundTestBtn')}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+          {soundTestState === 'ok' && (
+            <View style={[styles.soundFeedback, { backgroundColor: colors.successLight }]}>
+              <Icon name="accepted" size={16} color={colors.success} />
+              <Text style={[styles.soundFeedbackText, { color: colors.success }]}>
+                {t('settings.soundTestOk')}
+              </Text>
+            </View>
+          )}
+          {soundTestState === 'denied' && (
+            <View style={[styles.soundFeedback, { backgroundColor: colors.errorLight }]}>
+              <Icon name="warning" size={16} color={colors.error} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.soundFeedbackText, { color: colors.error }]}>
+                  {t('settings.soundTestDenied')}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => Linking.openSettings().catch(() => {})}
+                  style={{ marginTop: 6 }}
+                >
+                  <Text style={[styles.openSettingsLink, { color: colors.primary }]}>
+                    {t('settings.openPhoneSettings')} →
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+
         {/* Qo'llanma + Yordam / FAQ + Foydalanish shartlari — reference screens, grouped
             together at the bottom. */}
         <View style={[styles.card, { backgroundColor: colors.background, marginTop: spacing.lg }]}>
@@ -159,4 +244,24 @@ const styles = StyleSheet.create({
   optionLabel: { flex: 1, ...typography.body },
   bold: { fontWeight: '700' },
   check: { ...typography.h3, fontWeight: '700' },
+  soundDesc: { ...typography.caption, marginBottom: spacing.md, lineHeight: 19 },
+  soundTestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+  },
+  soundTestBtnText: { ...typography.bodyBold, fontSize: 14 },
+  soundFeedback: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: spacing.sm + 2,
+    borderRadius: radius.md,
+    marginTop: spacing.sm + 2,
+  },
+  soundFeedbackText: { ...typography.small, fontWeight: '700', flex: 1, lineHeight: 18 },
+  openSettingsLink: { ...typography.small, fontWeight: '800' },
 });

@@ -225,13 +225,19 @@ export default function StatsScreen() {
               </Text>
             </TouchableOpacity>
 
-            <View style={styles.gridItem}>
+            <TouchableOpacity
+              style={styles.gridItem}
+              onPress={() => router.push('/balance-history')}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityHint={t('balanceHistory.title')}
+            >
               <View style={[styles.gridIcon, { backgroundColor: colors.infoLight }]}>
                 <Icon name="money" size={20} color={colors.primary} />
               </View>
               <Text style={styles.gridValue}>{formatPrice(stats.current_balance)}</Text>
               <Text style={styles.gridLabel}>{t('stats.balance')}</Text>
-            </View>
+            </TouchableOpacity>
           </View>
 
           {/* Daily chart */}

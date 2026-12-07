@@ -101,6 +101,26 @@ def order_accepted(lang: str, *, driver_name: str, car: str) -> tuple[str, str]:
     return title, body
 
 
+def driver_arrived(
+    lang: str, *, driver_name: str, car: str, car_number: str = ""
+) -> tuple[str, str]:
+    lang = norm_lang(lang)
+    title = {
+        "uz": "📍 Haydovchi yetib keldi!",
+        "uz-cyrl": "📍 Ҳайдовчи етиб келди!",
+        "ru": "📍 Водитель на месте!",
+        "en": "📍 Driver has arrived!",
+    }[lang]
+    car_desc = f"{car} ({car_number})" if car_number else car
+    body = {
+        "uz": f"{driver_name} · {car_desc} sizni kutmoqda. Chiqishingiz mumkin.",
+        "uz-cyrl": f"{driver_name} · {car_desc} сизни кутмоқда. Чиқишингиз мумкин.",
+        "ru": f"{driver_name} · {car_desc} ждёт вас. Можно выходить.",
+        "en": f"{driver_name} · {car_desc} is waiting for you. You can come out now.",
+    }[lang]
+    return title, body
+
+
 def order_completed(lang: str) -> tuple[str, str]:
     lang = norm_lang(lang)
     title = {"uz": "🏁 Manzilga yetib keldingiz!", "uz-cyrl": "🏁 Манзилга етиб келдингиз!",

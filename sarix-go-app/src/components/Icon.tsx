@@ -139,6 +139,7 @@ const GLYPHS = {
   telegram: 'send',
   school: 'school-outline',
   shieldCheck: 'shield-check-outline',
+  share: 'share-variant-outline',
 } as const;
 
 export type IconName = keyof typeof GLYPHS;

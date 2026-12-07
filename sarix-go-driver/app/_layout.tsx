@@ -367,6 +367,7 @@ export default function RootLayout() {
           <Stack.Screen name="order/[id]" />
           <Stack.Screen name="ai-chat" options={{ presentation: 'modal' }} />
           <Stack.Screen name="top-up" />
+          <Stack.Screen name="balance-history" />
           <Stack.Screen name="stats" />
           <Stack.Screen name="order-history" />
           <Stack.Screen name="notifications" />

@@ -206,6 +206,16 @@ export async function completeOrder(id: number): Promise<{ success: boolean }> {
 }
 
 /**
+ * Notify the passenger that the driver has arrived at the pickup location.
+ */
+export async function markArrived(
+  id: number
+): Promise<{ success: boolean; order_id?: number; arrived_at?: string }> {
+  const response = await api.post(`/api/driver/orders/${id}/arrived`);
+  return response.data;
+}
+
+/**
  * Mark the passenger as picked up: transitions the order accepted -> in_progress
  * so the app switches its map/navigation from the pickup point to the destination.
  */
@@ -214,8 +224,12 @@ export async function startTrip(id: number): Promise<{ success: boolean; order: 
   return response.data;
 }
 
-export async function cancelOrder(id: number): Promise<{ success: boolean; balance: number }> {
-  const response = await api.post(`/api/driver/orders/${id}/cancel`);
+export async function cancelOrder(
+  id: number,
+  reason?: string
+): Promise<{ success: boolean; balance: number; commission_charged?: boolean }> {
+  const payload = reason && reason.trim() ? { reason: reason.trim() } : {};
+  const response = await api.post(`/api/driver/orders/${id}/cancel`, payload);
   return response.data;
 }
 
@@ -251,7 +265,23 @@ export async function sendDriverOrderMessage(
 }
 
 
-export async function getBalanceHistory(): Promise<{ orders: DriverOrder[]; total_earned: number; balance: number }> {
+export interface BalanceLedgerItem {
+  id: number;
+  amount: number;
+  balance_after: number;
+  source: string;
+  reference_type?: string | null;
+  reference_id?: number | null;
+  note?: string | null;
+  created_at: string;
+}
+
+export async function getBalanceHistory(): Promise<{
+  orders: DriverOrder[];
+  transactions?: BalanceLedgerItem[];
+  total_earned: number;
+  balance: number;
+}> {
   const response = await api.get('/api/driver/balance/history');
   return response.data;
 }

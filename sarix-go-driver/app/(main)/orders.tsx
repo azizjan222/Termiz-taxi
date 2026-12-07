@@ -22,6 +22,12 @@ import { useRealtimeStore } from '../../src/store/realtime';
 import { useThemeStore } from '../../src/store/theme';
 import { isAppForeground } from '../../src/utils/appForeground';
 import { Icon, IconText, type IconName } from '../../src/components/Icon';
+import {
+  derivePickup,
+  formatDistance,
+  haversineMeters,
+  type Coords,
+} from '../../src/components/driverMap.helpers';
 import { IncomingOrderModal } from '../../src/components/IncomingOrderModal';
 import { AcceptButton } from '../../src/components/AcceptButton';
 import { WinterHolidayBanner } from '../../src/components/WinterHolidayBanner';
@@ -105,6 +111,7 @@ export default function OrdersScreen() {
   const [disclosureVisible, setDisclosureVisible] = useState(false);
   const disclosureResolverRef = useRef<((accepted: boolean) => void) | null>(null);
   const [bgPermMissing, setBgPermMissing] = useState(false);
+  const [driverCoords, setDriverCoords] = useState<Coords | null>(null);
 
   const checkBgPermissions = useCallback(async () => {
     try {
@@ -113,6 +120,19 @@ export default function OrdersScreen() {
         Location.getForegroundPermissionsAsync(),
       ]);
       setBgPermMissing(notifPerm.status !== 'granted' || locPerm.status !== 'granted');
+      if (locPerm.status === 'granted') {
+        const last = await Location.getLastKnownPositionAsync({
+          maxAge: 15 * 60 * 1000,
+          requiredAccuracy: 3000,
+        }).catch(() => null);
+        if (
+          last?.coords &&
+          Number.isFinite(last.coords.latitude) &&
+          Number.isFinite(last.coords.longitude)
+        ) {
+          setDriverCoords({ lat: last.coords.latitude, lon: last.coords.longitude });
+        }
+      }
     } catch {
       setBgPermMissing(false);
     }
@@ -555,6 +575,12 @@ export default function OrdersScreen() {
     const insufficientBalance =
       !onFreeTrial && (driver?.balance || 0) < item.commission;
     const isParcel = item.service_type === 'parcel';
+    const pickupCoords = derivePickup(item);
+    const pickupMeters =
+      driverCoords && pickupCoords ? haversineMeters(driverCoords, pickupCoords) : NaN;
+    const pickupDistance = Number.isFinite(pickupMeters)
+      ? formatDistance(pickupMeters, { km: t('more.unitKm'), m: t('more.unitM') })
+      : null;
     return (
       <View style={[styles.card, item.female_only && styles.cardFemale]}>
         <View style={styles.cardHeader}>
@@ -571,13 +597,27 @@ export default function OrdersScreen() {
               <Text style={styles.timeAgo}>{formatTimeAgo(item.created_at)} {t('more.ago')}</Text>
             </View>
           </View>
-          {item.source === 'app' && (
-            <View style={styles.sourceBadge}>
-              <IconText name="mobile" size={11} color={colors.info} textStyle={styles.sourceBadgeText}>
-                {t('more.appBadge')}
-              </IconText>
-            </View>
-          )}
+          <View style={styles.cardHeaderBadges}>
+            {pickupDistance && (
+              <View style={styles.distanceBadge}>
+                <IconText
+                  name="location"
+                  size={11}
+                  color={colors.primary}
+                  textStyle={styles.distanceBadgeText}
+                >
+                  {pickupDistance}
+                </IconText>
+              </View>
+            )}
+            {item.source === 'app' && (
+              <View style={styles.sourceBadge}>
+                <IconText name="mobile" size={11} color={colors.info} textStyle={styles.sourceBadgeText}>
+                  {t('more.appBadge')}
+                </IconText>
+              </View>
+            )}
+          </View>
         </View>
 
         <View style={styles.routeBlock}>
@@ -692,8 +732,8 @@ export default function OrdersScreen() {
               <Text style={styles.fareNegotiable}>
                 {t('more.negotiable')} ·{' '}
                 {item.payment_method === 'card' || (item.note || '').toLowerCase().includes('karta')
-                  ? '💳 Karta'
-                  : '💵 Naqd'}
+                  ? `💳 ${t('order.paymentCard')}`
+                  : `💵 ${t('order.paymentCashShort')}`}
               </Text>
             ) : (
               <Text style={styles.fareText}>
@@ -705,8 +745,8 @@ export default function OrdersScreen() {
                 {' · '}
                 <Text style={{ fontWeight: '700', color: colors.text }}>
                   {item.payment_method === 'card' || (item.note || '').toLowerCase().includes('karta')
-                    ? '💳 Karta'
-                    : '💵 Naqd'}
+                    ? `💳 ${t('order.paymentCard')}`
+                    : `💵 ${t('order.paymentCashShort')}`}
                 </Text>
               </Text>
             )}
@@ -863,9 +903,11 @@ export default function OrdersScreen() {
           activeOpacity={0.85}
         >
           <Text style={[styles.topupBannerText, { color: '#92400E', fontWeight: '600' }]}>
-            🔔 Ilovadan chiqqanda ham zakaslar ovozli kelishi uchun Bildirishnoma va Joylashuv ruxsatini yoqing
+            🔔 {t('more.bgPermWarning')}
           </Text>
-          <Text style={[styles.topupBannerBtn, { color: '#D97706' }]}>Yoqish →</Text>
+          <Text style={[styles.topupBannerBtn, { color: '#D97706' }]}>
+            {t('more.enableNow')} →
+          </Text>
         </TouchableOpacity>
       )}
 
@@ -1086,6 +1128,7 @@ export default function OrdersScreen() {
         colors={colors}
         accepting={accepting === incomingOrder?.id}
         onFreeTrial={!!driver?.has_active_subscription}
+        driverCoords={driverCoords}
         onAccept={() => {
           stopAlert();
           if (incomingOrder) handleAccept(incomingOrder);
@@ -1597,5 +1640,23 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   disclosureAllowText: {
     ...typography.bodyBold,
     color: colors.textOnPrimary,
+  },
+  cardHeaderBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  distanceBadge: {
+    backgroundColor: colors.primary50,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.primary100,
+  },
+  distanceBadgeText: {
+    ...typography.small,
+    color: colors.primary,
+    fontWeight: '800',
   },
 });

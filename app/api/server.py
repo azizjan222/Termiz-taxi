@@ -618,6 +618,7 @@ def create_app(bot=None) -> web.Application:
     app.router.add_get("/api/driver/orders/active", drivers_api.list_my_active)
     app.router.add_get("/api/driver/orders/history", drivers_api.driver_orders_history)
     app.router.add_post(r"/api/driver/orders/{id:\d+}/accept", drivers_api.accept_order)
+    app.router.add_post(r"/api/driver/orders/{id:\d+}/arrived", drivers_api.mark_arrived)
     app.router.add_post(r"/api/driver/orders/{id:\d+}/start", drivers_api.start_trip)
     app.router.add_post(r"/api/driver/orders/{id:\d+}/complete", drivers_api.complete_order)
     app.router.add_post(r"/api/driver/orders/{id:\d+}/cancel", drivers_api.cancel_by_driver)

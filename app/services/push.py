@@ -568,6 +568,29 @@ async def notify_passenger_order_accepted(session: Session, order, driver):
     )
 
 
+async def notify_passenger_driver_arrived(session: Session, order, driver):
+    """Notify passenger that the driver has arrived at pickup (localized)."""
+    if not order.passenger_id:
+        return
+    lang = _lang(session, "user", order.passenger_id)
+    title, body = nt.driver_arrived(
+        lang,
+        driver_name=driver.first_name or _DRIVER_W[lang],
+        car=driver.car_model or _CAR_W[lang],
+        car_number=(driver.car_number or "").strip(),
+    )
+    await send_push(
+        session,
+        recipient_type="user",
+        recipient_id=order.passenger_id,
+        title=title,
+        body=body,
+        data={"type": "driver_arrived", "order_id": order.id},
+        sound="driver_arrived.wav",
+        channel_id="driver_arrived_v1",
+    )
+
+
 async def notify_driver_recommended_order(session: Session, order, driver):
     """Direct notification to a driver the passenger picked from recommendations (localized)."""
     if not driver or not driver.push_token:

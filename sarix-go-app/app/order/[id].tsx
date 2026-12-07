@@ -208,6 +208,7 @@ export default function OrderDetailScreen() {
   const lastPositionAtRef = useRef(0);
   const lastServerStampRef = useRef<string | null>(null);
   const [locationStale, setLocationStale] = useState(false);
+  const [driverArrived, setDriverArrived] = useState(false);
   // Auto-follow the driver, until the passenger pans the map themselves.
   const [following, setFollowing] = useState(true);
   const programmaticMoveAtRef = useRef(0);
@@ -390,7 +391,14 @@ export default function OrderDetailScreen() {
           lastWsLocationAtRef.current = Date.now();
           lastPositionAtRef.current = Date.now();
           setDriverLoc({ lat: msg.lat, lon: msg.lon });
+        } else if (msg.type === 'driver_arrived' && msg.order_id?.toString() === id) {
+          setDriverArrived(true);
+          const title = t('order.driverArrivedTitle');
+          const body = t('order.driverArrivedPickupBody');
+          presentLocalNotification(title, body, { type: 'driver_arrived', order_id: msg.order_id });
+          addNotification({ title, body, type: 'driver_arrived', data: { order_id: msg.order_id } });
         } else if (msg.type === 'order_started' && msg.order_id?.toString() === id) {
+          setDriverArrived(false);
           // Driver reached the passenger and started the trip -> notify in-app.
           const title = t('order.driverArrivedTitle');
           const body = t('order.driverArrivedBody');
@@ -533,6 +541,26 @@ export default function OrderDetailScreen() {
     }
   };
 
+  const shareTrip = () => {
+    if (!order || !order.driver) return;
+    const plate = order.driver.car_number ? formatUzPlate(order.driver.car_number) : '';
+    const carParts = [
+      order.driver.car_model || '',
+      order.driver.car_color || '',
+      plate,
+    ].filter(Boolean);
+    Share.share({
+      message: t('order.shareTripMessage', {
+        id: order.id,
+        from: order.from_city,
+        to: order.to_city,
+        driver: order.driver.first_name || t('common.driver'),
+        phone: order.driver.phone || '—',
+        car: carParts.join(' · ') || '—',
+      }),
+    }).catch(() => {});
+  };
+
   const openChat = () => {
     setChatVisible(true);
     loadMessages();
@@ -672,7 +700,7 @@ export default function OrderDetailScreen() {
           <Icon name="back" size={22} color={colors.text} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
-          <Text style={styles.title}>Buyurtma #{order.id}</Text>
+          <Text style={styles.title}>{t('order.orderNumber', { id: order.id })}</Text>
         </View>
         <View style={styles.headerServicePill}>
           <IconText
@@ -690,6 +718,23 @@ export default function OrderDetailScreen() {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
+        {/* Driver Arrived Urgent Banner */}
+        {driverArrived && isAccepted && (
+          <View style={styles.arrivedAlertBanner}>
+            <View style={styles.arrivedAlertIcon}>
+              <Icon name="location" size={20} color="#FFFFFF" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.arrivedAlertTitle}>
+                {t('order.driverArrivedTitle')}
+              </Text>
+              <Text style={styles.arrivedAlertBody}>
+                {t('order.driverArrivedPickupBody')}
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Compact Status Banner */}
         <View
           style={[
@@ -838,7 +883,7 @@ export default function OrderDetailScreen() {
                       ]}
                     />
                     <Text style={styles.carColorText} numberOfLines={1}>
-                      {colorInfo.label} rang
+                      {t('order.carColorLabel', { color: colorInfo.label })}
                     </Text>
                   </View>
                 </View>
@@ -900,6 +945,18 @@ export default function OrderDetailScreen() {
                   </TouchableOpacity>
                 ) : null}
               </View>
+              {(isAccepted || isInProgress) && (
+                <TouchableOpacity
+                  style={styles.shareTripBtn}
+                  onPress={shareTrip}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('order.shareTrip')}
+                >
+                  <Icon name="share" size={18} color={colors.primary} />
+                  <Text style={styles.shareTripBtnText}>{t('order.shareTrip')}</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* 3. Side-by-Side Action Buttons (Chat + Call) */}
@@ -912,7 +969,7 @@ export default function OrderDetailScreen() {
                 accessibilityLabel={t('order.chatTitle')}
               >
                 <Icon name="chat" size={18} color="#FFFFFF" />
-                <Text style={styles.chatActionBtnText}>Xabar yozish</Text>
+                <Text style={styles.chatActionBtnText}>{t('order.writeMessage')}</Text>
                 {unreadCount > 0 && (
                   <View style={styles.unreadBadge}>
                     <Text style={styles.unreadBadgeText}>
@@ -931,7 +988,7 @@ export default function OrderDetailScreen() {
                 accessibilityHint={t('order.a11yCallDriverHint')}
               >
                 <Icon name="phone" size={18} color="#FFFFFF" />
-                <Text style={styles.callActionBtnText}>Qo&apos;ng&apos;iroq</Text>
+                <Text style={styles.callActionBtnText}>{t('order.callShort')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -948,13 +1005,13 @@ export default function OrderDetailScreen() {
                 <View style={styles.latestMsgDot} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.latestMsgTitle}>
-                    💬 {order.driver.first_name || t('common.driver')} yozdi:
+                    💬 {t('order.wroteMessage', { name: order.driver.first_name || t('common.driver') })}
                   </Text>
                   <Text style={styles.latestMsgText} numberOfLines={2}>
                     {lastDriverMessage.text}
                   </Text>
                 </View>
-                <Text style={styles.latestMsgReply}>Javob →</Text>
+                <Text style={styles.latestMsgReply}>{t('order.replyArrow')}</Text>
               </TouchableOpacity>
             )}
 
@@ -966,9 +1023,9 @@ export default function OrderDetailScreen() {
                 contentContainerStyle={styles.quickSmsRow}
               >
                 {[
-                  '👋 Tayyorman, chiqyapman',
-                  "📍 Lokatsiya bo'yicha keling",
-                  '⏳ 2 daqiqa kuting, chiqyapman',
+                  t('order.quickChatReady'),
+                  t('order.quickChatLocation'),
+                  t('order.quickChatWait'),
                 ].map((msg) => (
                   <TouchableOpacity
                     key={msg}
@@ -1044,7 +1101,7 @@ export default function OrderDetailScreen() {
                 {t('order.persons')}
               </IconText>
               <Text style={styles.value}>
-                {order.person_count} kishi
+                {t('order.personsCount', { count: order.person_count })}
                 {order.front_seat ? ` (${t('newOrder.frontSeat')})` : ''}
               </Text>
             </View>
@@ -1431,6 +1488,36 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scroll: { padding: spacing.md, paddingBottom: spacing.xl },
+  arrivedAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#059669',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: spacing.sm + 2,
+    ...CARD_SHADOW,
+  },
+  arrivedAlertIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  arrivedAlertTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  arrivedAlertBody: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.92)',
+    marginTop: 2,
+  },
   statusBanner: {
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.md,
@@ -1670,6 +1757,22 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     color: colors.primary,
     marginTop: 2,
     fontWeight: '700',
+  },
+  shareTripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary50,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  shareTripBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.primary,
   },
   driverActionsRow: {
     flexDirection: 'row',

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity,
+  View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, Linking, Platform, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -8,6 +8,13 @@ import { useTranslation } from 'react-i18next';
 
 import { Icon, IconText } from '../../src/components/Icon';
 import { listMyActive, type DriverOrder } from '../../src/api/driver';
+import {
+  buildNavCandidates,
+  buildNavCandidatesByText,
+  buildNavTextQuery,
+  deriveTarget,
+  isEnRouteToDestination,
+} from '../../src/components/driverMap.helpers';
 import { useDriverStore } from '../../src/store/driver';
 import { useThemeStore } from '../../src/store/theme';
 import { isAppForeground } from '../../src/utils/appForeground';
@@ -70,6 +77,54 @@ export default function ActiveOrdersScreen() {
     return () => clearInterval(i);
   }, [load]);
 
+  const openQuickNav = useCallback(
+    async (order: DriverOrder) => {
+      const target = deriveTarget(order);
+      let candidates: string[];
+      let webFallback: string;
+      if (target) {
+        candidates = buildNavCandidates(
+          target.lat,
+          target.lon,
+          Platform.OS === 'ios' ? 'ios' : 'android'
+        );
+        webFallback = `https://yandex.com/maps/?rtext=~${target.lat}%2C${target.lon}&rtt=auto`;
+      } else {
+        const query = buildNavTextQuery(order);
+        if (!query) {
+          Alert.alert(
+            t('common.error'),
+            isEnRouteToDestination(order)
+              ? t('more.locUnavailableDest')
+              : order.service_type === 'parcel'
+                ? t('more.locUnavailableParcel')
+                : t('more.locUnavailablePassenger')
+          );
+          return;
+        }
+        candidates = buildNavCandidatesByText(query);
+        webFallback = `https://yandex.com/maps/?text=${encodeURIComponent(query)}`;
+      }
+      for (const url of candidates) {
+        try {
+          const ok = await Linking.canOpenURL(url);
+          if (ok) {
+            await Linking.openURL(url);
+            return;
+          }
+        } catch {}
+      }
+      Linking.openURL(webFallback).catch(() => {});
+    },
+    [t]
+  );
+
+  const callQuickPassenger = useCallback((phone?: string | null) => {
+    if (phone) {
+      Linking.openURL(`tel:${phone}`).catch(() => {});
+    }
+  }, []);
+
   const renderOrder = ({ item }: { item: DriverOrder }) => (
     <TouchableOpacity
       style={styles.card}
@@ -121,6 +176,30 @@ export default function ActiveOrdersScreen() {
           {t('order.discountNote')}
         </Text>
       )}
+
+      {/* 1-tap quick Call & Navigator actions */}
+      <View style={styles.quickActionsRow}>
+        <TouchableOpacity
+          style={styles.quickCallBtn}
+          onPress={() => callQuickPassenger(item.passenger_phone)}
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel={t('order.callShort')}
+        >
+          <Icon name="phone" size={15} color="#FFFFFF" />
+          <Text style={styles.quickCallBtnText}>{t('order.callShort')}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.quickNavBtn}
+          onPress={() => openQuickNav(item)}
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel={t('more.navigation')}
+        >
+          <Icon name="compass" size={15} color={colors.primary} />
+          <Text style={styles.quickNavBtnText}>{t('more.navigation')}</Text>
+        </TouchableOpacity>
+      </View>
     </TouchableOpacity>
   );
 
@@ -213,6 +292,46 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   fareLabel: { ...typography.caption, color: colors.textSecondary },
   fareValue: { ...typography.bodyBold, color: colors.success },
   fareHint: { ...typography.small, color: colors.textMuted, marginTop: 2, lineHeight: 16 },
+  quickActionsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.sm + 2,
+    paddingTop: spacing.sm + 2,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  quickCallBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: radius.md,
+    backgroundColor: colors.success,
+  },
+  quickCallBtnText: {
+    ...typography.small,
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  quickNavBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary50,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  quickNavBtnText: {
+    ...typography.small,
+    color: colors.primary,
+    fontWeight: '800',
+  },
   // `emptyList` gives the ListEmptyComponent room to centre itself while still living
   // inside the scroll view that owns the RefreshControl.
   emptyList: { flexGrow: 1 },

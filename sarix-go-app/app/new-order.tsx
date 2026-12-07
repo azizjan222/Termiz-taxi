@@ -23,7 +23,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   createOrder,
   getPriceQuote,
+  getRouteLiveStats,
   type PriceQuote,
+  type RouteLiveStats,
 } from '../src/api/orders';
 import { getReferralInfo } from '../src/api/promo';
 import { BONUS_UI_ENABLED } from '../src/config/features';
@@ -64,6 +66,7 @@ export default function NewOrderScreen() {
   const orderStore = useOrderStore();
 
   const [quote, setQuote] = useState<PriceQuote | null>(null);
+  const [liveStats, setLiveStats] = useState<RouteLiveStats | null>(null);
   const [routeUnavailable, setRouteUnavailable] = useState(false);
   // Non-404 quote failure (network etc.): distinct from "route not available".
   const [quoteFailed, setQuoteFailed] = useState(false);
@@ -178,6 +181,25 @@ export default function NewOrderScreen() {
       active = false;
     };
   }, [from, to, persons, isFullCar, quoteReloadKey]);
+
+  // Live driver / free-seat availability on this route (silent on failure).
+  useEffect(() => {
+    let active = true;
+    if (!from || !to) {
+      setLiveStats(null);
+      return;
+    }
+    getRouteLiveStats(from, to)
+      .then((stats) => {
+        if (active) setLiveStats(stats);
+      })
+      .catch(() => {
+        if (active) setLiveStats(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [from, to]);
 
   // Recommendations were removed: passengers no longer see/choose specific drivers.
   // Orders are broadcast to all eligible drivers via the "Buyurtma berish" button.
@@ -354,6 +376,25 @@ export default function NewOrderScreen() {
             <Icon name="swap" size={20} color={colors.primary} />
           </TouchableOpacity>
         </View>
+
+        {/* Live driver & free-seat availability indicator */}
+        {liveStats &&
+          !routeUnavailable &&
+          (liveStats.online_drivers > 0 || liveStats.free_seats_in_filling_cars > 0) && (
+            <View style={styles.liveStatsStrip}>
+              <View style={styles.liveStatsDot} />
+              <Text style={styles.liveStatsText} numberOfLines={2}>
+                {liveStats.free_seats_in_filling_cars > 0
+                  ? t('newOrder.liveDriversAndSeats', {
+                      drivers: liveStats.online_drivers,
+                      seats: liveStats.free_seats_in_filling_cars,
+                    })
+                  : t('newOrder.liveDriversOnline', {
+                      drivers: liveStats.online_drivers,
+                    })}
+              </Text>
+            </View>
+          )}
 
         {/* Ketish vaqti — one scrollable row, so five presets never wrap into a grid */}
         <View style={styles.sectionHead}>
@@ -850,6 +891,30 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: spacing.sm,
+  },
+  liveStatsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.primary50,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+    marginBottom: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  liveStatsDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.success,
+  },
+  liveStatsText: {
+    ...typography.small,
+    color: colors.text,
+    fontWeight: '700',
+    flex: 1,
   },
 
   // Section headings — quiet labels, not headlines competing with the CTA

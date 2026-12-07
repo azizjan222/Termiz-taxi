@@ -41,4 +41,4 @@
 // the code behind it unreachable — which is how a flag that is meant to be flipped back
 // starts collecting dead-code warnings, and how an editor's "unused" hints tempt someone
 // into deleting exactly the code this switch exists to preserve.
-export const BONUS_UI_ENABLED: boolean = false;
+export const BONUS_UI_ENABLED: boolean = true;

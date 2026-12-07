@@ -15,6 +15,7 @@ import * as Location from 'expo-location';
 import { Icon, type IconName } from '../../src/components/Icon';
 import { WinterHolidayBanner } from '../../src/components/WinterHolidayBanner';
 import { isWinterSeason, WinterSnowOverlay } from '../../src/components/WinterSnowOverlay';
+import { listMyOrders, type Order } from '../../src/api/orders';
 import { getUnreadCount } from '../../src/services/notificationHistory';
 import { useAuthStore } from '../../src/store/auth';
 import { useOrderStore } from '../../src/store/order';
@@ -69,6 +70,8 @@ export default function HomeScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [unread, setUnread] = useState(0);
+  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
+  const [recentRoutes, setRecentRoutes] = useState<Order[]>([]);
   const locationPromptedRef = useRef(false);
 
   useFocusEffect(
@@ -77,6 +80,29 @@ export default function HomeScreen() {
       getUnreadCount()
         .then((n) => {
           if (active) setUnread(n);
+        })
+        .catch(() => {});
+
+      listMyOrders('all')
+        .then((list) => {
+          if (!active) return;
+          const orders = Array.isArray(list) ? list : [];
+          const ongoing =
+            orders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status)) || null;
+          setActiveOrder(ongoing);
+
+          const seen = new Set<string>();
+          const uniqueRecent: Order[] = [];
+          for (const o of orders) {
+            if (o.service_type === 'parcel') continue;
+            if (!o.from_city || !o.to_city) continue;
+            const key = `${o.from_city.trim().toLowerCase()}->${o.to_city.trim().toLowerCase()}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            uniqueRecent.push(o);
+            if (uniqueRecent.length >= 3) break;
+          }
+          setRecentRoutes(uniqueRecent);
         })
         .catch(() => {});
 
@@ -104,6 +130,32 @@ export default function HomeScreen() {
       };
     }, [])
   );
+
+  const openActiveOrder = (order: Order) => {
+    if (order.status === 'new') {
+      router.push({ pathname: '/searching', params: { orderId: order.id.toString() } });
+    } else {
+      router.push(`/order/${order.id}`);
+    }
+  };
+
+  const repeatRecentRoute = (order: Order) => {
+    resetOrder();
+    setOrderField('serviceType', order.service_type === 'full_car' ? 'full_car' : 'taxi');
+    setOrderField('fromCity', order.from_city);
+    setOrderField('toCity', order.to_city);
+    if (order.from_address) setOrderField('fromAddress', order.from_address);
+    if (order.to_address) setOrderField('toAddress', order.to_address);
+    if (order.from_lat != null && order.from_lon != null) {
+      setOrderField('fromLat', order.from_lat);
+      setOrderField('fromLon', order.from_lon);
+    }
+    if (order.to_lat != null && order.to_lon != null) {
+      setOrderField('toLat', order.to_lat);
+      setOrderField('toLon', order.to_lon);
+    }
+    router.push('/new-order');
+  };
 
   const startOrder = async (type: 'taxi' | 'parcel') => {
     resetOrder();
@@ -225,6 +277,38 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Active Order Quick-Return Banner */}
+        {activeOrder && (
+          <TouchableOpacity
+            style={styles.activeOrderBanner}
+            onPress={() => openActiveOrder(activeOrder)}
+            activeOpacity={0.88}
+            accessibilityRole="button"
+          >
+            <View style={styles.activeOrderLeft}>
+              <View style={styles.activeOrderPulse} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activeOrderBadge}>
+                  {t('home.activeOrderBanner')} · #{activeOrder.id}
+                </Text>
+                <Text style={styles.activeOrderRoute} numberOfLines={1}>
+                  {activeOrder.from_city} → {activeOrder.to_city}
+                </Text>
+                <Text style={styles.activeOrderStatus} numberOfLines={1}>
+                  {t(`status.${activeOrder.status}`)}
+                  {activeOrder.driver?.car_model
+                    ? ` · ${activeOrder.driver.car_model}`
+                    : ''}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.activeOrderCta}>
+              <Text style={styles.activeOrderCtaText}>{t('home.activeOrderOpen')}</Text>
+              <Icon name="arrowRight" size={14} color="#FFFFFF" />
+            </View>
+          </TouchableOpacity>
+        )}
+
         {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
         <WinterHolidayBanner />
 
@@ -249,6 +333,51 @@ export default function HomeScreen() {
           icon: 'parcel',
           tags: PARCEL_TAGS,
         })}
+
+        {/* Quick Repeat Recent Routes + Saved Addresses Shortcut */}
+        <View style={styles.quickSection}>
+          <View style={styles.quickHeaderRow}>
+            <Text style={styles.quickSectionTitle}>
+              {recentRoutes.length > 0
+                ? t('home.recentRoutesTitle')
+                : t('profile.savedAddresses')}
+            </Text>
+            <TouchableOpacity
+              style={styles.savedShortcutBtn}
+              onPress={() => router.push('/saved-addresses')}
+              activeOpacity={0.75}
+            >
+              <Icon name="bookmark" size={14} color={colors.primary} />
+              <Text style={styles.savedShortcutText}>{t('home.savedAddressesShort')}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {recentRoutes.length > 0 && (
+            <View style={styles.recentList}>
+              {recentRoutes.map((routeOrder) => (
+                <TouchableOpacity
+                  key={routeOrder.id}
+                  style={styles.recentCard}
+                  onPress={() => repeatRecentRoute(routeOrder)}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.recentIconWrap}>
+                    <Icon name="route" size={18} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.recentRouteText} numberOfLines={1}>
+                      {routeOrder.from_city} → {routeOrder.to_city}
+                    </Text>
+                    <Text style={styles.recentSubText} numberOfLines={1}>
+                      {t('home.repeatRouteHint')}
+                    </Text>
+                  </View>
+                  <Icon name="chevronRight" size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -359,5 +488,132 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.card,
   },
   tagText: { ...typography.small, color: colors.text, fontWeight: '700' },
+
+  // Active order quick-return banner
+  activeOrderBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#059669',
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  activeOrderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 10,
+  },
+  activeOrderPulse: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#A7F3D0',
+  },
+  activeOrderBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.88)',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  activeOrderRoute: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginTop: 1,
+  },
+  activeOrderStatus: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+    marginTop: 1,
+  },
+  activeOrderCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  activeOrderCtaText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+
+  // Quick repeat routes & saved addresses
+  quickSection: {
+    marginTop: spacing.sm,
+  },
+  quickHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs + 2,
+  },
+  quickSectionTitle: {
+    ...typography.caption,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  savedShortcutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary50,
+  },
+  savedShortcutText: {
+    ...typography.small,
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  recentList: {
+    gap: 8,
+  },
+  recentCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 10,
+  },
+  recentIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primary50,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentRouteText: {
+    ...typography.bodyBold,
+    color: colors.text,
+    fontSize: 14,
+  },
+  recentSubText: {
+    ...typography.small,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
 });
 

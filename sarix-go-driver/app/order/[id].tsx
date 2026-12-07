@@ -21,6 +21,8 @@ import {
   listMyActive,
   completeOrder,
   startTrip,
+  markArrived,
+  cancelOrder,
   updateDriverLocation,
   listDriverOrderMessages,
   sendDriverOrderMessage,
@@ -102,9 +104,21 @@ export default function OrderDetailScreen() {
   // True once WE completed the ride, so the `gone` watcher treats the order leaving the
   // active list as the expected outcome rather than something to warn about.
   const completedByMeRef = useRef(false);
-  // Synchronous in-flight guards for the two irreversible actions on this screen.
+  // Synchronous in-flight guards for the irreversible actions on this screen.
   const startInFlightRef = useRef(false);
   const completeInFlightRef = useRef(false);
+  const arrivedInFlightRef = useRef(false);
+  const cancelInFlightRef = useRef(false);
+
+  // Driver "Yetib keldim" arrival state + live waiting timer
+  const [arrivedAtMs, setArrivedAtMs] = useState<number | null>(null);
+  const [waitingSec, setWaitingSec] = useState(0);
+  const [sendingArrived, setSendingArrived] = useState(false);
+
+  // Driver cancel reason picker modal
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [selectedCancelReason, setSelectedCancelReason] = useState<string>('');
+  const [cancellingOrder, setCancellingOrder] = useState(false);
 
   // Imperative handle + live driver position for the in-app pickup map.
   const mapRef = useRef<YandexMapHandle>(null);
@@ -348,6 +362,17 @@ export default function OrderDetailScreen() {
     const i = setInterval(tick, 1000);
     return () => clearInterval(i);
   }, [order?.accepted_at]);
+
+  // Live waiting timer once driver taps "Yetib keldim"
+  useEffect(() => {
+    if (!arrivedAtMs || order?.status !== 'accepted') return;
+    const tick = () => {
+      setWaitingSec(Math.max(0, Math.floor((Date.now() - arrivedAtMs) / 1000)));
+    };
+    tick();
+    const i = setInterval(tick, 1000);
+    return () => clearInterval(i);
+  }, [arrivedAtMs, order?.status]);
 
   const formatPrice = (p: number | null | undefined) =>
     (typeof p === 'number' && Number.isFinite(p) ? p : 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -602,6 +627,47 @@ export default function OrderDetailScreen() {
     }
   };
 
+  const handleMarkArrived = async () => {
+    if (arrivedInFlightRef.current || !isValidOrderId || sendingArrived) return;
+    arrivedInFlightRef.current = true;
+    setSendingArrived(true);
+    try {
+      await markArrived(numericOrderId);
+      playDriverStatusChime('started');
+      setArrivedAtMs(Date.now());
+      setWaitingSec(0);
+    } catch (e: any) {
+      if (e?.response?.status !== 401) {
+        Alert.alert(t('common.error'), describeApiError(e, t));
+      }
+    } finally {
+      arrivedInFlightRef.current = false;
+      setSendingArrived(false);
+    }
+  };
+
+  const handleConfirmCancelOrder = async () => {
+    if (cancelInFlightRef.current || !isValidOrderId || cancellingOrder) return;
+    cancelInFlightRef.current = true;
+    setCancellingOrder(true);
+    try {
+      const reasonText = selectedCancelReason.trim() || undefined;
+      await cancelOrder(numericOrderId, reasonText);
+      completedByMeRef.current = true;
+      setCancelled(true);
+      setCancelModalVisible(false);
+      await stopBackgroundLocation().catch(() => {});
+      router.replace('/(main)/orders');
+    } catch (e: any) {
+      cancelInFlightRef.current = false;
+      if (e?.response?.status !== 401) {
+        Alert.alert(t('common.error'), describeApiError(e, t));
+      }
+    } finally {
+      setCancellingOrder(false);
+    }
+  };
+
   const handleStartTrip = () => {
     const parcel = order?.service_type === 'parcel';
     Alert.alert(
@@ -752,7 +818,7 @@ export default function OrderDetailScreen() {
     if (!driverCoords) {
       mapDistanceText = t('more.calculating');
     } else if (Number.isFinite(distanceMeters) && distanceMeters < 50) {
-      mapDistanceText = 'Yaqin joyda (< 50 m)';
+      mapDistanceText = t('order.nearbyShort');
     } else {
       const etaHint =
         ETA_HINT_ENABLED && Number.isFinite(distanceMeters)
@@ -773,7 +839,7 @@ export default function OrderDetailScreen() {
           <Icon name="back" size={22} color={colors.text} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
-          <Text style={styles.title}>Buyurtma #{order.id}</Text>
+          <Text style={styles.title}>{t('order.orderNumber', { id: order.id })}</Text>
         </View>
         <View style={styles.serviceChip}>
           <IconText
@@ -818,10 +884,10 @@ export default function OrderDetailScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.timerText} numberOfLines={1}>
-                  {contactLabel} bilan bog&apos;laning
+                  {t('order.contactSubject', { subject: contactLabel })}
                 </Text>
                 <Text style={styles.timerSub} numberOfLines={1}>
-                  Qo&apos;ng&apos;iroq qilib yoki xabar yozib kelishib oling
+                  {t('order.contactSubHint')}
                 </Text>
               </View>
               <View style={styles.timerCountdownPill}>
@@ -850,6 +916,44 @@ export default function OrderDetailScreen() {
               <View style={styles.stageStepBar} />
             </View>
           </View>
+        )}
+
+        {/* "Yetib keldim" stage & live waiting timer before picking up passenger */}
+        {!enRoute && !cancelled && !gone && (
+          arrivedAtMs ? (
+            <View style={styles.arrivedWaitingCard}>
+              <View style={styles.arrivedWaitingIcon}>
+                <Icon name="accepted" size={20} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.arrivedWaitingTitle}>{t('order.arrivedNotified')}</Text>
+                <Text style={styles.arrivedWaitingSub}>
+                  {t('order.waitingTimeLabel', { time: mmss(waitingSec) })}
+                </Text>
+              </View>
+              <View style={styles.arrivedTimerPill}>
+                <Text style={styles.arrivedTimerText}>{mmss(waitingSec)}</Text>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.arrivedActionBtn}
+              onPress={handleMarkArrived}
+              disabled={sendingArrived}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={t('order.markArrivedBtn')}
+            >
+              {sendingArrived ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <>
+                  <Icon name="location" size={18} color={colors.primary} />
+                  <Text style={styles.arrivedActionBtnText}>{t('order.markArrivedBtn')}</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )
         )}
 
         {/* In-app map — driver position, target pin, and driver->target route. */}
@@ -890,7 +994,7 @@ export default function OrderDetailScreen() {
               onPress={recenterDriverMap}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel="Xaritani markazlashtirish"
+              accessibilityLabel={t('order.recenterMap')}
             >
               <Icon name="target" size={18} color={colors.primary} />
             </TouchableOpacity>
@@ -934,7 +1038,7 @@ export default function OrderDetailScreen() {
                   : `${formatPrice(hasDiscount ? payable : order.price)} ${t('more.currency')}`}
               </Text>
               <Text style={styles.fareSummaryMethod}>
-                {isCardPayment ? '💳 Karta' : '💵 Naqd pul'}
+                {isCardPayment ? `💳 ${t('order.paymentCard')}` : `💵 ${t('order.paymentCash')}`}
               </Text>
             </View>
           </View>
@@ -949,7 +1053,7 @@ export default function OrderDetailScreen() {
               accessibilityLabel={t('order.chatTitle')}
             >
               <Icon name="chat" size={18} color="#FFFFFF" />
-              <Text style={styles.chatActionBtnText}>Xabar yozish</Text>
+              <Text style={styles.chatActionBtnText}>{t('order.writeMessage')}</Text>
               {unreadCount > 0 && (
                 <View style={styles.unreadBadge}>
                   <Text style={styles.unreadBadgeText}>
@@ -968,7 +1072,7 @@ export default function OrderDetailScreen() {
               accessibilityHint={t('more.a11yCallHint')}
             >
               <Icon name="phone" size={18} color="#FFFFFF" />
-              <Text style={styles.callActionBtnText}>Qo&apos;ng&apos;iroq</Text>
+              <Text style={styles.callActionBtnText}>{t('order.callShort')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -985,13 +1089,13 @@ export default function OrderDetailScreen() {
               <View style={styles.latestMsgDot} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.latestMsgTitle}>
-                  💬 {order.passenger_name || contactLabel} yozdi:
+                  💬 {t('order.wroteMessage', { name: order.passenger_name || contactLabel })}
                 </Text>
                 <Text style={styles.latestMsgText} numberOfLines={2}>
                   {lastPassengerMessage.text}
                 </Text>
               </View>
-              <Text style={styles.latestMsgReply}>Javob →</Text>
+              <Text style={styles.latestMsgReply}>{t('order.replyArrow')}</Text>
             </TouchableOpacity>
           )}
 
@@ -1003,9 +1107,9 @@ export default function OrderDetailScreen() {
               contentContainerStyle={styles.quickSmsRow}
             >
               {[
-                '🚕 Yetib keldim, kutyapman',
-                '⏱ 5 daqiqada yetib boraman',
-                "👋 Tayyor turing, yo'ldaman",
+                t('order.quickChatArrived'),
+                t('order.quickChat5Min'),
+                t('order.quickChatOnWay'),
               ].map((msg) => (
                 <TouchableOpacity
                   key={msg}
@@ -1065,7 +1169,7 @@ export default function OrderDetailScreen() {
 
         {/* Modern Route Timeline & Payment Details Card */}
         <View style={[styles.card, { marginTop: spacing.md }]}>
-          <Text style={styles.cardTitle}>Yo&apos;nalish va to&apos;lov</Text>
+          <Text style={styles.cardTitle}>{t('order.routeAndPayment')}</Text>
 
           {/* Visual Route Timeline Box */}
           <View style={styles.routeTimelineBox}>
@@ -1073,7 +1177,7 @@ export default function OrderDetailScreen() {
               <View style={[styles.routeDot, { backgroundColor: '#10B981' }]} />
               <View style={styles.routeStopTextWrap}>
                 <Text style={[styles.routeStopLabel, { color: '#059669' }]}>
-                  QAYERDAN (OLIB KETISH)
+                  {t('order.fromPickupCap')}
                 </Text>
                 <Text style={styles.routeStopCity} numberOfLines={2}>
                   {formatOrderRouteAddress(order.from_address, order.from_city)}
@@ -1087,7 +1191,7 @@ export default function OrderDetailScreen() {
               <View style={[styles.routeDot, { backgroundColor: colors.primary }]} />
               <View style={styles.routeStopTextWrap}>
                 <Text style={[styles.routeStopLabel, { color: colors.primary }]}>
-                  QAYERGA (BORISH MANZILI)
+                  {t('order.toDropoffCap')}
                 </Text>
                 <Text style={styles.routeStopCity} numberOfLines={2}>
                   {formatOrderRouteAddress(order.to_address, order.to_city)}
@@ -1151,7 +1255,7 @@ export default function OrderDetailScreen() {
           ) : (
             <View style={styles.row}>
               <IconText name="people" size={13} color={colors.textSecondary} textStyle={styles.label}>
-                Yo&apos;lovchi soni
+                {t('order.persons')}
               </IconText>
               <Text style={styles.value}>
                 {t('more.peopleCount', { n: order.person_count })}
@@ -1162,7 +1266,7 @@ export default function OrderDetailScreen() {
           <View style={styles.divider} />
           <View style={styles.row}>
             <IconText name="card" size={13} color={colors.textSecondary} textStyle={styles.label}>
-              To&apos;lov usuli
+              {t('order.paymentMethodLabel')}
             </IconText>
             <View
               style={[
@@ -1176,14 +1280,14 @@ export default function OrderDetailScreen() {
                   isCardPayment ? styles.paymentBadgeTextCard : styles.paymentBadgeTextCash,
                 ]}
               >
-                {isCardPayment ? '💳 Karta orqali' : '💵 Naqd pul'}
+                {isCardPayment ? `💳 ${t('order.paymentByCard')}` : `💵 ${t('order.paymentCash')}`}
               </Text>
             </View>
           </View>
           <View style={styles.divider} />
           <View style={styles.row}>
             <IconText name="cash" size={13} color={colors.textSecondary} textStyle={styles.label}>
-              {isParcel ? 'Pochta haqi' : "Yo'l haqi (Olinadigan summa)"}
+              {isParcel ? t('order.parcelFareLabel') : t('order.rideFareLabel')}
             </IconText>
             <Text
               style={[
@@ -1257,6 +1361,23 @@ export default function OrderDetailScreen() {
             <Text style={styles.cardTitle}>{t('order.note')}</Text>
             <Text style={styles.noteText}>{order.note}</Text>
           </View>
+        )}
+
+        {/* Driver Cancel Order action (available before trip starts) */}
+        {!enRoute && !cancelled && !gone && (
+          <TouchableOpacity
+            style={styles.cancelOrderBtn}
+            onPress={() => {
+              setSelectedCancelReason('');
+              setCancelModalVisible(true);
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={t('order.cancelOrderBtn')}
+          >
+            <Icon name="cancelled" size={17} color={colors.error} />
+            <Text style={styles.cancelOrderBtnText}>{t('order.cancelOrderBtn')}</Text>
+          </TouchableOpacity>
         )}
       </ScrollView>
 
@@ -1376,6 +1497,82 @@ export default function OrderDetailScreen() {
                 accessibilityLabel={t('tracking.disclosureAllow')}
               >
                 <Text style={styles.disclosureAllowText}>{t('tracking.disclosureAllow')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Driver Cancel Order Reason Modal */}
+      <Modal
+        visible={cancelModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !cancellingOrder && setCancelModalVisible(false)}
+      >
+        <View style={styles.disclosureBackdrop}>
+          <View style={styles.cancelModalCard}>
+            <Text style={styles.cancelModalTitle}>{t('order.cancelModalTitle')}</Text>
+            <Text style={styles.cancelModalSub}>{t('order.cancelModalSub')}</Text>
+            <View style={styles.cancelReasonsList}>
+              {[
+                t('order.cancelReasonNoAnswer'),
+                t('order.cancelReasonChangedMind'),
+                t('order.cancelReasonCarIssue'),
+                t('order.cancelReasonTooFar'),
+              ].map((reason) => {
+                const selected = selectedCancelReason === reason;
+                return (
+                  <TouchableOpacity
+                    key={reason}
+                    style={[
+                      styles.cancelReasonItem,
+                      selected && styles.cancelReasonItemActive,
+                    ]}
+                    onPress={() => setSelectedCancelReason(reason)}
+                    activeOpacity={0.8}
+                  >
+                    <View
+                      style={[
+                        styles.cancelReasonRadio,
+                        selected && styles.cancelReasonRadioActive,
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.cancelReasonText,
+                        selected && styles.cancelReasonTextActive,
+                      ]}
+                    >
+                      {reason}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.disclosureActions}>
+              <TouchableOpacity
+                style={styles.disclosureDenyBtn}
+                onPress={() => setCancelModalVisible(false)}
+                disabled={cancellingOrder}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.disclosureDenyText}>{t('common.back')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.cancelConfirmBtn,
+                  (!selectedCancelReason || cancellingOrder) && { opacity: 0.55 },
+                ]}
+                onPress={handleConfirmCancelOrder}
+                disabled={!selectedCancelReason || cancellingOrder}
+                activeOpacity={0.85}
+              >
+                {cancellingOrder ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.cancelConfirmBtnText}>{t('order.cancelConfirmBtn')}</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -2257,6 +2454,151 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     fontWeight: '700',
+  },
+  arrivedActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.primary50,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.md,
+  },
+  arrivedActionBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  arrivedWaitingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#059669',
+    borderRadius: 14,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    marginBottom: spacing.md,
+  },
+  arrivedWaitingIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  arrivedWaitingTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  arrivedWaitingSub: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+    marginTop: 1,
+  },
+  arrivedTimerPill: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  arrivedTimerText: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+  cancelOrderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: spacing.md,
+    paddingVertical: 13,
+    borderRadius: 14,
+    backgroundColor: colors.errorLight,
+    borderWidth: 1,
+    borderColor: colors.error,
+  },
+  cancelOrderBtnText: {
+    ...typography.bodyBold,
+    color: colors.error,
+    fontSize: 14,
+  },
+  cancelModalCard: {
+    width: '100%',
+    backgroundColor: colors.background,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  cancelModalTitle: {
+    ...typography.h3,
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  cancelModalSub: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.md,
+  },
+  cancelReasonsList: {
+    gap: 8,
+    marginBottom: spacing.lg,
+  },
+  cancelReasonItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  cancelReasonItemActive: {
+    borderColor: colors.error,
+    backgroundColor: colors.errorLight,
+  },
+  cancelReasonRadio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: colors.textMuted,
+  },
+  cancelReasonRadioActive: {
+    borderColor: colors.error,
+    backgroundColor: colors.error,
+  },
+  cancelReasonText: {
+    ...typography.caption,
+    color: colors.text,
+    flex: 1,
+    fontWeight: '600',
+  },
+  cancelReasonTextActive: {
+    color: colors.error,
+    fontWeight: '800',
+  },
+  cancelConfirmBtn: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelConfirmBtnText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
 });
 

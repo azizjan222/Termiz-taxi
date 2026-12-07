@@ -1,4 +1,5 @@
 """Driver-side API endpoints (used by driver mobile app)."""
+import html
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -8,7 +9,15 @@ from aiohttp import web
 from app import config
 from app.api.websocket import ws_manager
 from app.database import get_session
-from app.models import Driver, Order, OrderHistory, OrderMessage, Setting, User
+from app.models import (
+    BalanceTransaction,
+    Driver,
+    Order,
+    OrderHistory,
+    OrderMessage,
+    Setting,
+    User,
+)
 from app.services.dynamic_settings import (
     get_free_trial_days,
     get_free_trial_limit,
@@ -1530,6 +1539,73 @@ async def accept_order(request: web.Request) -> web.Response:
 
 
 @require_driver
+async def mark_arrived(request: web.Request) -> web.Response:
+    """POST /api/driver/orders/{id}/arrived
+
+    The driver reached the pickup point and is waiting for the passenger.
+    Sends a real-time WebSocket event, localized push notification, and
+    Telegram bot alert (for bot orders) without mutating order status.
+    """
+    driver: Driver = request["driver"]
+    order_id = int(request.match_info["id"])
+
+    session = get_session()
+    try:
+        order = (
+            session.query(Order)
+            .filter_by(id=order_id, driver_id=driver.id)
+            .first()
+        )
+        if not order:
+            return web.json_response({"error": "Buyurtma topilmadi"}, status=404)
+        if order.status != "accepted":
+            return web.json_response(
+                {"error": "Faqat qabul qilingan buyurtmada yetib kelganlikni bildirish mumkin"},
+                status=400,
+            )
+
+        arrived_at = datetime.utcnow()
+        arrived_iso = iso_utc(arrived_at)
+
+        if order.passenger_id:
+            await ws_manager.send_to_passenger(order.passenger_id, {
+                "type": "driver_arrived",
+                "order_id": order.id,
+                "arrived_at": arrived_iso,
+            })
+
+        try:
+            from app.services.push import notify_passenger_driver_arrived
+            await notify_passenger_driver_arrived(session, order, driver)
+        except Exception as e:
+            logger.debug("Driver arrived push failed (order %s): %s", order.id, e)
+
+        if order.passenger_telegram_id and (order.source or "bot") == "bot":
+            try:
+                bot = request.app.get("bot")
+                if bot:
+                    driver_label = html.escape(driver.first_name or "Haydovchi")
+                    car_parts = [p for p in [driver.car_model, driver.car_number] if p]
+                    car_line = f"\n🚗 {html.escape(' · '.join(car_parts))}" if car_parts else ""
+                    await bot.send_message(
+                        order.passenger_telegram_id,
+                        f"📍 <b>Haydovchi yetib keldi! (Zakas #{order.id})</b>\n"
+                        f"👤 {driver_label} sizni kutmoqda.{car_line}",
+                        parse_mode="HTML",
+                    )
+            except Exception:
+                pass
+
+        return web.json_response({
+            "success": True,
+            "order_id": order.id,
+            "arrived_at": arrived_iso,
+        })
+    finally:
+        session.close()
+
+
+@require_driver
 async def start_trip(request: web.Request) -> web.Response:
     """POST /api/driver/orders/{id}/start
 
@@ -1747,6 +1823,15 @@ async def cancel_by_driver(request: web.Request) -> web.Response:
     driver: Driver = request["driver"]
     order_id = int(request.match_info["id"])
 
+    cancel_reason = ""
+    try:
+        if request.can_read_body:
+            body = await request.json()
+            if isinstance(body, dict) and isinstance(body.get("reason"), str):
+                cancel_reason = " ".join(body["reason"].split())[:140]
+    except Exception:
+        cancel_reason = ""
+
     session = get_session()
     try:
         order = (
@@ -1902,6 +1987,12 @@ async def cancel_by_driver(request: web.Request) -> web.Response:
         # when the scheduler won the race, the flag is already True and this is a no-op.
         order.commission_charged = True
 
+        actor_base = f"Haydovchi: {(d.first_name or d.phone) if d else driver.id}"
+        actor_value = (
+            f"{actor_base} ({cancel_reason})"[:100]
+            if cancel_reason
+            else actor_base[:100]
+        )
         session.add(OrderHistory(
             order_id=order.id,
             action="cancelled",
@@ -1912,25 +2003,33 @@ async def cancel_by_driver(request: web.Request) -> web.Response:
             # `d` is re-queried above and can in principle be None; it was dereferenced
             # unguarded here, which would have raised after the status claim was already
             # applied and rolled the whole cancellation back behind a 500.
-            actor=f"Haydovchi: {(d.first_name or d.phone) if d else driver.id}",
+            actor=actor_value,
             actor_phone=d.phone if d else None,
         ))
         session.commit()
 
         if order.passenger_id:
-            await ws_manager.send_to_passenger(order.passenger_id, {
+            ws_payload = {
                 "type": "order_cancelled",
                 "order_id": order.id,
                 "by": "driver",
-            })
+            }
+            if cancel_reason:
+                ws_payload["reason"] = cancel_reason
+            await ws_manager.send_to_passenger(order.passenger_id, ws_payload)
         if order.passenger_telegram_id and (order.source or "bot") == "bot":
             try:
                 bot = request.app.get("bot")
                 if bot:
+                    reason_line = (
+                        f"\n📝 Sabab: {html.escape(cancel_reason)}"
+                        if cancel_reason
+                        else ""
+                    )
                     await bot.send_message(
                         order.passenger_telegram_id,
-                        f"❌ <b>Haydovchi zakasni (#{order.id}) bekor qildi.</b>\n"
-                        "Iltimos, qaytadan buyurtma bering.",
+                        f"❌ <b>Haydovchi zakasni (#{order.id}) bekor qildi.</b>"
+                        f"{reason_line}\nIltimos, qaytadan buyurtma bering.",
                         parse_mode="HTML",
                     )
             except Exception:
@@ -2013,8 +2112,29 @@ async def driver_balance_history(request: web.Request) -> web.Response:
             for o in orders
             if o.price
         )
+        txns = (
+            session.query(BalanceTransaction)
+            .filter(BalanceTransaction.driver_id == driver.id)
+            .order_by(BalanceTransaction.created_at.desc(), BalanceTransaction.id.desc())
+            .limit(100)
+            .all()
+        )
+        transactions = [
+            {
+                "id": t.id,
+                "amount": t.amount,
+                "balance_after": t.balance_after,
+                "source": t.source,
+                "reference_type": t.reference_type,
+                "reference_id": t.reference_id,
+                "note": t.note,
+                "created_at": iso_utc(t.created_at),
+            }
+            for t in txns
+        ]
         return web.json_response({
             "orders": [_serialize_order(o, include_passenger=True) for o in orders],
+            "transactions": transactions,
             "total_earned": total_earned,
             "balance": driver.balance,
         })
