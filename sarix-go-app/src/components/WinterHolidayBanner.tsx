@@ -13,27 +13,106 @@ import { useTranslation } from 'react-i18next';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { Icon } from './Icon';
-import { isWinterSeason } from './WinterSnowOverlay';
 import { radius, spacing, typography } from '../theme';
 
-const DISMISS_STORAGE_KEY = '@sarixgo/winter_2026_banner_dismissed';
+type SeasonKey = 'winter' | 'spring' | 'summer' | 'autumn';
+
+function getCurrentSeason(date: Date = new Date()): SeasonKey {
+  const m = date.getMonth();
+  if (m === 11 || m === 0 || m === 1) return 'winter';
+  if (m >= 2 && m <= 4) return 'spring';
+  if (m >= 5 && m <= 7) return 'summer';
+  return 'autumn';
+}
+
+interface SeasonBannerTheme {
+  gradient: readonly [string, string, string];
+  icon: 'snowflake' | 'flower' | 'weather-sunny' | 'leaf';
+  watermarkColor: string;
+  emblemIconColor: string;
+  kickerColor: string;
+  subtitleColor: string;
+  closeIconColor: string;
+  borderColor: string;
+  kickerKey: string;
+  titleKey: string;
+  subtitleKey: string;
+}
+
+const SEASON_THEMES: Record<SeasonKey, SeasonBannerTheme> = {
+  winter: {
+    gradient: ['#071739', '#0F2A61', '#1A3E8C'],
+    icon: 'snowflake',
+    watermarkColor: '#93C5FD',
+    emblemIconColor: '#E0F2FE',
+    kickerColor: '#FCD34D',
+    subtitleColor: '#DBEAFE',
+    closeIconColor: '#BFDBFE',
+    borderColor: 'rgba(147, 197, 253, 0.3)',
+    kickerKey: 'winter.kicker',
+    titleKey: 'winter.title',
+    subtitleKey: 'winter.subtitle',
+  },
+  spring: {
+    gradient: ['#064E3B', '#047857', '#059669'],
+    icon: 'flower',
+    watermarkColor: '#A7F3D0',
+    emblemIconColor: '#ECFDF5',
+    kickerColor: '#FDE68A',
+    subtitleColor: '#D1FAE5',
+    closeIconColor: '#A7F3D0',
+    borderColor: 'rgba(167, 243, 208, 0.32)',
+    kickerKey: 'seasonal.springKicker',
+    titleKey: 'seasonal.springTitle',
+    subtitleKey: 'seasonal.springSubtitle',
+  },
+  summer: {
+    gradient: ['#9A3412', '#C2410C', '#EA580C'],
+    icon: 'weather-sunny',
+    watermarkColor: '#FDE68A',
+    emblemIconColor: '#FEF3C7',
+    kickerColor: '#FEF08A',
+    subtitleColor: '#FFEDD5',
+    closeIconColor: '#FED7AA',
+    borderColor: 'rgba(253, 230, 138, 0.34)',
+    kickerKey: 'seasonal.summerKicker',
+    titleKey: 'seasonal.summerTitle',
+    subtitleKey: 'seasonal.summerSubtitle',
+  },
+  autumn: {
+    gradient: ['#451A03', '#78350F', '#B45309'],
+    icon: 'leaf',
+    watermarkColor: '#FCD34D',
+    emblemIconColor: '#FEF3C7',
+    kickerColor: '#FDE68A',
+    subtitleColor: '#FEF3C7',
+    closeIconColor: '#FDE68A',
+    borderColor: 'rgba(252, 211, 77, 0.32)',
+    kickerKey: 'seasonal.autumnKicker',
+    titleKey: 'seasonal.autumnTitle',
+    subtitleKey: 'seasonal.autumnSubtitle',
+  },
+};
 
 interface WinterHolidayBannerProps {
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Compact, dismissible Winter & New Year greeting card for the passenger Home screen.
- * Automatically hidden outside Dec–Feb or after the user dismisses it for the season.
+ * Compact, dismissible 4-season greeting card for the passenger Home screen.
+ * Automatically adapts to winter, spring, summer, and autumn with per-season dismissal.
  */
 export const WinterHolidayBanner: React.FC<WinterHolidayBannerProps> = ({ style }) => {
   const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
+  const now = new Date();
+  const season = getCurrentSeason(now);
+  const theme = SEASON_THEMES[season];
+  const dismissKey = `@sarixgo/seasonal_banner_${now.getFullYear()}_${season}_dismissed`;
 
   useEffect(() => {
-    if (!isWinterSeason()) return;
     let active = true;
-    AsyncStorage.getItem(DISMISS_STORAGE_KEY)
+    AsyncStorage.getItem(dismissKey)
       .then((dismissed) => {
         if (active && dismissed !== '1') {
           setVisible(true);
@@ -45,11 +124,11 @@ export const WinterHolidayBanner: React.FC<WinterHolidayBannerProps> = ({ style 
     return () => {
       active = false;
     };
-  }, []);
+  }, [dismissKey]);
 
   const handleDismiss = () => {
     setVisible(false);
-    AsyncStorage.setItem(DISMISS_STORAGE_KEY, '1').catch(() => {});
+    AsyncStorage.setItem(dismissKey, '1').catch(() => {});
   };
 
   if (!visible) return null;
@@ -57,31 +136,30 @@ export const WinterHolidayBanner: React.FC<WinterHolidayBannerProps> = ({ style 
   return (
     <View style={[styles.shadowWrap, style]}>
       <LinearGradient
-        colors={['#071739', '#0F2A61', '#1A3E8C']}
+        colors={theme.gradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={styles.card}
+        style={[styles.card, { borderColor: theme.borderColor }]}
       >
-        {/* Subtle frost watermark on the right edge */}
         <View style={styles.watermark} pointerEvents="none" accessibilityElementsHidden>
-          <MaterialCommunityIcons name="snowflake" size={88} color="#93C5FD" />
+          <MaterialCommunityIcons name={theme.icon} size={88} color={theme.watermarkColor} />
         </View>
 
         <View style={styles.row}>
-          <View style={styles.emblem}>
-            <MaterialCommunityIcons name="snowflake" size={22} color="#E0F2FE" />
+          <View style={[styles.emblem, { borderColor: theme.borderColor }]}>
+            <MaterialCommunityIcons name={theme.icon} size={22} color={theme.emblemIconColor} />
             <View style={styles.sparkleDot} />
           </View>
 
           <View style={styles.copy}>
-            <Text style={styles.kicker} numberOfLines={1}>
-              {t('winter.kicker')}
+            <Text style={[styles.kicker, { color: theme.kickerColor }]} numberOfLines={1}>
+              {t(theme.kickerKey)}
             </Text>
             <Text style={styles.title} numberOfLines={2}>
-              {t('winter.title')}
+              {t(theme.titleKey)}
             </Text>
-            <Text style={styles.subtitle} numberOfLines={2}>
-              {t('winter.subtitle')}
+            <Text style={[styles.subtitle, { color: theme.subtitleColor }]} numberOfLines={2}>
+              {t(theme.subtitleKey)}
             </Text>
           </View>
 
@@ -93,7 +171,7 @@ export const WinterHolidayBanner: React.FC<WinterHolidayBannerProps> = ({ style 
             accessibilityRole="button"
             accessibilityLabel={t('winter.dismiss')}
           >
-            <Icon name="close" size={16} color="#BFDBFE" />
+            <Icon name="close" size={16} color={theme.closeIconColor} />
           </TouchableOpacity>
         </View>
       </LinearGradient>

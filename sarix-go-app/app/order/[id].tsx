@@ -70,45 +70,58 @@ function formatUzPlate(raw?: string | null): string {
   return (raw || '').trim().toUpperCase();
 }
 
-function resolveCarColorInfo(rawColor?: string | null): {
+function resolveCarColorInfo(
+  rawColor: string | null | undefined,
+  t: (key: string) => string
+): {
   label: string;
   swatchHex: string;
   swatchBorder: string;
 } {
-  const label = (rawColor || '').trim() || 'Oq';
-  const low = label.toLowerCase();
-  if (low.includes('qora') || low.includes('black') || low.includes('черн')) {
-    return { label, swatchHex: '#1E293B', swatchBorder: '#0F172A' };
+  const trimmed = (rawColor || '').trim();
+  const low = trimmed.toLowerCase();
+  if (!trimmed || low.includes('oq') || low.includes('оқ') || low.includes('бел') || low.includes('white')) {
+    return { label: t('car.colorWhite'), swatchHex: '#FFFFFF', swatchBorder: '#94A3B8' };
+  }
+  if (low.includes('qora') || low.includes('қора') || low.includes('black') || low.includes('черн') || low.includes('чёрн')) {
+    return { label: t('car.colorBlack'), swatchHex: '#1E293B', swatchBorder: '#0F172A' };
+  }
+  if (low.includes('kumush') || low.includes('кумуш') || low.includes('silver') || low.includes('серебр')) {
+    return { label: t('car.colorSilver'), swatchHex: '#CBD5E1', swatchBorder: '#64748B' };
   }
   if (
-    low.includes('kumush') ||
     low.includes('kulrang') ||
+    low.includes('кулранг') ||
     low.includes('mokriy') ||
     low.includes('seriy') ||
-    low.includes('silver') ||
-    low.includes('grey')
+    low.includes('сер') ||
+    low.includes('grey') ||
+    low.includes('gray')
   ) {
-    return { label, swatchHex: '#94A3B8', swatchBorder: '#475569' };
+    return { label: t('car.colorGrey'), swatchHex: '#94A3B8', swatchBorder: '#475569' };
   }
-  if (low.includes("ko'k") || low.includes('kok') || low.includes('blue') || low.includes('син')) {
-    return { label, swatchHex: '#2563EB', swatchBorder: '#1D4ED8' };
+  if (low.includes("ko'k") || low.includes('kok') || low.includes('кўк') || low.includes('blue') || low.includes('син') || low.includes('голуб')) {
+    return { label: t('car.colorBlue'), swatchHex: '#2563EB', swatchBorder: '#1D4ED8' };
   }
-  if (low.includes('qizil') || low.includes('red') || low.includes('крас')) {
-    return { label, swatchHex: '#DC2626', swatchBorder: '#991B1B' };
+  if (low.includes('qizil') || low.includes('қизил') || low.includes('red') || low.includes('крас')) {
+    return { label: t('car.colorRed'), swatchHex: '#DC2626', swatchBorder: '#991B1B' };
   }
-  if (low.includes('sariq') || low.includes('oltin') || low.includes('yellow')) {
-    return { label, swatchHex: '#FACC15', swatchBorder: '#CA8A04' };
+  if (low.includes('sariq') || low.includes('сариқ') || low.includes('oltin') || low.includes('yellow') || low.includes('желт') || low.includes('жёлт')) {
+    return { label: t('car.colorYellow'), swatchHex: '#FACC15', swatchBorder: '#CA8A04' };
   }
-  if (low.includes('yashil') || low.includes('green')) {
-    return { label, swatchHex: '#16A34A', swatchBorder: '#15803D' };
+  if (low.includes('yashil') || low.includes('яшил') || low.includes('green') || low.includes('зелен') || low.includes('зелён')) {
+    return { label: t('car.colorGreen'), swatchHex: '#16A34A', swatchBorder: '#15803D' };
   }
-  if (low.includes('qaymoq') || low.includes('jemchug') || low.includes('beige')) {
-    return { label, swatchHex: '#FEF3C7', swatchBorder: '#D97706' };
+  if (low.includes('qaymoq') || low.includes('қаймоқ') || low.includes('jemchug') || low.includes('beige') || low.includes('беж')) {
+    return { label: t('car.colorBeige'), swatchHex: '#FEF3C7', swatchBorder: '#D97706' };
   }
-  return { label, swatchHex: '#FFFFFF', swatchBorder: '#94A3B8' };
+  return { label: trimmed, swatchHex: '#FFFFFF', swatchBorder: '#94A3B8' };
 }
 
-function resolveCarModelGlyph(model?: string | null): {
+function resolveCarModelGlyph(
+  model: string | null | undefined,
+  t: (key: string) => string
+): {
   glyph: IconName;
   accentBg: string;
   accentColor: string;
@@ -128,7 +141,7 @@ function resolveCarModelGlyph(model?: string | null): {
       glyph: 'vanPassenger',
       accentBg: '#FEF3C7',
       accentColor: '#B45309',
-      tag: 'Minivan',
+      tag: t('car.typeMinivan'),
     };
   }
   if (m.includes('spark') || m.includes('matiz')) {
@@ -136,7 +149,7 @@ function resolveCarModelGlyph(model?: string | null): {
       glyph: 'carHatchback',
       accentBg: '#DCFCE7',
       accentColor: '#15803D',
-      tag: 'Xetchbek',
+      tag: t('car.typeHatchback'),
     };
   }
   if (
@@ -151,7 +164,7 @@ function resolveCarModelGlyph(model?: string | null): {
       glyph: 'carEstate',
       accentBg: '#EDE9FE',
       accentColor: '#6D28D9',
-      tag: 'Krossover',
+      tag: t('car.typeCrossover'),
     };
   }
   if (m.includes('malibu') || m.includes('monza') || m.includes('onix')) {
@@ -159,14 +172,14 @@ function resolveCarModelGlyph(model?: string | null): {
       glyph: 'carSports',
       accentBg: '#E0E7FF',
       accentColor: '#3730A3',
-      tag: 'Komfort',
+      tag: t('car.typeComfort'),
     };
   }
   return {
     glyph: 'carSide',
     accentBg: '#E0F2FE',
     accentColor: '#0369A1',
-    tag: 'Sedan',
+    tag: t('car.typeSedan'),
   };
 }
 
@@ -704,8 +717,8 @@ export default function OrderDetailScreen() {
   const isAccepted = order.status === 'accepted';
   const isInProgress = order.status === 'in_progress';
   const isCompleted = order.status === 'completed';
-  const carVisual = resolveCarModelGlyph(order.driver?.car_model);
-  const colorInfo = resolveCarColorInfo(order.driver?.car_color);
+  const carVisual = resolveCarModelGlyph(order.driver?.car_model, t);
+  const colorInfo = resolveCarColorInfo(order.driver?.car_color, t);
   const isCardPayment =
     order.payment_method === 'card' || (order.note || '').includes('Karta');
   const lastDriverMessage = [...messages]

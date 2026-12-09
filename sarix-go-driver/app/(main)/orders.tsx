@@ -383,9 +383,10 @@ export default function OrdersScreen() {
       setOrders((prev) => prev.filter((o) => o.id !== lastEvent.orderId));
       setIncomingOrder((cur) => (cur && cur.id === lastEvent.orderId ? null : cur));
     } else if (lastEvent.kind === 'balance_updated') {
+      loadDriver();
       load(true);
     }
-  }, [lastEvent, load]);
+  }, [lastEvent, load, loadDriver]);
 
   const toggleOnline = async (val: boolean) => {
     // Two rapid taps used to fire two overlapping requests; if the FIRST one failed, its

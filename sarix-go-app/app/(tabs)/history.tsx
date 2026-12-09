@@ -87,7 +87,13 @@ export default function HistoryScreen() {
     return (
       <TouchableOpacity
         style={styles.card}
-        onPress={() => router.push(`/order/${item.id}`)}
+        onPress={() => {
+          if (item.status === 'new') {
+            router.push({ pathname: '/searching', params: { orderId: item.id.toString() } });
+          } else {
+            router.push(`/order/${item.id}`);
+          }
+        }}
         activeOpacity={0.85}
       >
         <View

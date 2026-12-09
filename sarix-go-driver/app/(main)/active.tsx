@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, Linking, Platform, Alert,
 } from 'react-native';
@@ -16,6 +16,7 @@ import {
   isEnRouteToDestination,
 } from '../../src/components/driverMap.helpers';
 import { useDriverStore } from '../../src/store/driver';
+import { useRealtimeStore } from '../../src/store/realtime';
 import { useThemeStore } from '../../src/store/theme';
 import { isAppForeground } from '../../src/utils/appForeground';
 import { typography, spacing, radius } from '../../src/theme';
@@ -76,6 +77,22 @@ export default function ActiveOrdersScreen() {
     }, 15000);
     return () => clearInterval(i);
   }, [load]);
+
+  // Drop cancelled rides immediately via realtime socket instead of waiting for the 15s poll.
+  const lastEvent = useRealtimeStore((s) => s.lastEvent);
+  const lastSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (lastSeqRef.current === null) {
+      lastSeqRef.current = lastEvent?.seq ?? 0;
+      return;
+    }
+    if (!lastEvent || lastEvent.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = lastEvent.seq;
+    if (lastEvent.kind === 'order_cancelled') {
+      setOrders((prev) => prev.filter((o) => o.id !== lastEvent.orderId));
+      load(true);
+    }
+  }, [lastEvent, load]);
 
   const openQuickNav = useCallback(
     async (order: DriverOrder) => {

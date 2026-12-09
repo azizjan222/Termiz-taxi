@@ -60,13 +60,13 @@ const isValidPhone = (text: string) => !text.startsWith('google:') && localDigit
 const MIN_DOC_SIDE_PX = 400;
 const MAX_DOC_ASPECT = 4.0;
 
-const POPULAR_CAR_COLORS: { label: string; hex: string; border?: string }[] = [
-  { label: 'Oq', hex: '#FFFFFF', border: '#CBD5E1' },
-  { label: 'Qora', hex: '#111827' },
-  { label: 'Kulrang', hex: '#6B7280' },
-  { label: 'Kumushrang', hex: '#CBD5E1' },
-  { label: "Ko'k", hex: '#2563EB' },
-  { label: 'Qizil', hex: '#DC2626' },
+const POPULAR_CAR_COLORS: { value: string; labelKey: string; hex: string; border?: string }[] = [
+  { value: 'Oq', labelKey: 'docs.colorWhite', hex: '#FFFFFF', border: '#CBD5E1' },
+  { value: 'Qora', labelKey: 'docs.colorBlack', hex: '#111827' },
+  { value: 'Kulrang', labelKey: 'docs.colorGrey', hex: '#6B7280' },
+  { value: 'Kumushrang', labelKey: 'docs.colorSilver', hex: '#CBD5E1' },
+  { value: "Ko'k", labelKey: 'docs.colorBlue', hex: '#2563EB' },
+  { value: 'Qizil', labelKey: 'docs.colorRed', hex: '#DC2626' },
 ];
 
 const QUICK_CAR_MODELS = [
@@ -667,12 +667,12 @@ export default function DriverDocumentsScreen() {
           </Text>
           <View style={styles.colorChipsRow}>
             {POPULAR_CAR_COLORS.map((col) => {
-              const selected = carColor.trim().toLowerCase() === col.label.toLowerCase();
+              const selected = carColor.trim().toLowerCase() === col.value.toLowerCase();
               return (
                 <TouchableOpacity
-                  key={col.label}
+                  key={col.value}
                   style={[styles.colorChip, selected && styles.colorChipActive]}
-                  onPress={() => setCarColor(col.label)}
+                  onPress={() => setCarColor(col.value)}
                   activeOpacity={0.8}
                 >
                   <View
@@ -683,7 +683,7 @@ export default function DriverDocumentsScreen() {
                     ]}
                   />
                   <Text style={[styles.colorChipText, selected && styles.colorChipTextActive]}>
-                    {col.label}
+                    {t(col.labelKey)}
                   </Text>
                 </TouchableOpacity>
               );

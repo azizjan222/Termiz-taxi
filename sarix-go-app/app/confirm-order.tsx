@@ -57,6 +57,9 @@ export default function ConfirmOrderScreen() {
   // (every completed ride can credit it) and a stale figure would misrepresent a discount.
   const [bonusBalance, setBonusBalance] = useState(0);
   const [useBonus, setUseBonus] = useState(false);
+  // Require explicit tap on departure/dispatch time rather than pre-selecting "Hozir".
+  const [timePicked, setTimePicked] = useState(false);
+  const [missingTimeHint, setMissingTimeHint] = useState(false);
 
   const formatPrice = (p: number | null | undefined) =>
     (typeof p === 'number' && Number.isFinite(p) ? p : 0)
@@ -120,6 +123,11 @@ export default function ConfirmOrderScreen() {
         { text: t('common.cancel'), style: 'cancel' },
         { text: t('tariff.selectRoute'), onPress: () => router.replace('/route-select') },
       ]);
+      return;
+    }
+    if (!timePicked) {
+      setMissingTimeHint(true);
+      Alert.alert(t('common.error'), t('newOrder.selectTimePrompt'));
       return;
     }
     if (submitInFlightRef.current) return;
@@ -282,13 +290,30 @@ export default function ConfirmOrderScreen() {
         </View>
 
         {/* Feature 4: Scheduled Departure Time & Exact Commuter Time Slots */}
-        <View style={[styles.card, { marginTop: spacing.md }]}>
+        <View
+          style={[
+            styles.card,
+            { marginTop: spacing.md },
+            missingTimeHint && !timePicked && { borderWidth: 1.5, borderColor: colors.error },
+          ]}
+        >
           <View style={styles.cardHeaderRow}>
-            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>
+            <Text
+              style={[
+                styles.cardTitle,
+                { marginBottom: 0 },
+                missingTimeHint && !timePicked && { color: colors.error },
+              ]}
+            >
               {t(isParcel ? 'order.dispatchTime' : 'order.departureTime')}
             </Text>
-            <Text style={styles.selectedTimePill}>
-              {formatDepartureTime(wirePreview, t)}
+            <Text
+              style={[
+                styles.selectedTimePill,
+                !timePicked && { color: colors.textMuted, backgroundColor: colors.border },
+              ]}
+            >
+              {timePicked ? formatDepartureTime(wirePreview, t) : t('newOrder.notSelected')}
             </Text>
           </View>
           <ScrollView
@@ -298,7 +323,9 @@ export default function ConfirmOrderScreen() {
           >
             {DEPARTURE_CODES.map((code) => {
               const selected =
-                orderStore.departureTime === code && !orderStore.customDepartureTime;
+                timePicked &&
+                orderStore.departureTime === code &&
+                !orderStore.customDepartureTime;
               return (
                 <TouchableOpacity
                   key={code}
@@ -306,6 +333,8 @@ export default function ConfirmOrderScreen() {
                   onPress={() => {
                     orderStore.setField('departureTime', code);
                     orderStore.setField('customDepartureTime', '');
+                    setTimePicked(true);
+                    setMissingTimeHint(false);
                   }}
                   activeOpacity={0.8}
                 >
@@ -324,14 +353,20 @@ export default function ConfirmOrderScreen() {
             contentContainerStyle={styles.chipRow}
           >
             {SCHEDULE_TIME_SLOTS.map((slot) => {
-              const selected = orderStore.customDepartureTime === slot;
+              const selected = timePicked && orderStore.customDepartureTime === slot;
               return (
                 <TouchableOpacity
                   key={slot}
                   style={[styles.chip, selected && styles.chipActive]}
-                  onPress={() =>
-                    orderStore.setField('customDepartureTime', selected ? '' : slot)
-                  }
+                  onPress={() => {
+                    if (selected) {
+                      orderStore.setField('customDepartureTime', '');
+                    } else {
+                      orderStore.setField('customDepartureTime', slot);
+                      setTimePicked(true);
+                      setMissingTimeHint(false);
+                    }
+                  }}
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.chipText, selected && styles.chipTextActive]}>
