@@ -917,7 +917,6 @@ export const ru = {
     save: 'Сохранить', delete: 'Удалить',
     ok: 'ОК',
     continue: 'Продолжить',
-    back: 'Назад',
   },
   auth: {
     title: 'Sarix Go Driver',
@@ -1743,7 +1742,6 @@ export const en = {
     retry: 'Retry', close: 'Close', send: 'Send', save: 'Save', delete: 'Delete',
     ok: 'OK',
     continue: 'Continue',
-    back: 'Back',
   },
   auth: {
     title: 'Sarix Go Driver',
@@ -2567,7 +2565,6 @@ export const uzCyrl = {
     retry: 'Қайта уриниш', close: 'Ёпиш', send: 'Юбориш', save: 'Сақлаш', delete: 'Ўчириш',
     ok: 'OK',
     continue: 'Давом этиш',
-    back: 'Орқага',
   },
   auth: {
     title: 'Sarix Go Driver',
