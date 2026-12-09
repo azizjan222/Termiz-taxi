@@ -77,34 +77,80 @@ def test_order_lifecycle_accept_and_complete(db):
     )
     assert order.status == "new"
     assert order.source == "bot"
-    assert order.price == 2 * config.COMMISSION_PER_PERSON
+    assert order.commission == 2 * config.COMMISSION_PER_PERSON
 
     res = store.assign_order(order.id, 1001)
     assert res.ok is True
-    assert res.new_balance == 100000 - order.price
-    assert store.get_balance(1001) == 100000 - order.price
+    assert res.new_balance == 100000 - order.commission
+    assert store.get_balance(1001) == 100000 - order.commission
 
     completed = store.complete_order(order.id, actor="Ali", actor_phone="+998901112233")
     assert completed.status == "completed"
     # No refund on completion -> balance unchanged.
-    assert store.get_balance(1001) == 100000 - order.price
+    assert store.get_balance(1001) == 100000 - order.commission
     assert db.query(OrderHistory).filter_by(action="completed").count() == 1
 
 
-def test_accept_refunds_on_driver_cancel(db):
+def test_bot_order_uses_route_fare_but_charges_commission(db):
+    from app.models import Route
+
+    db.add(Route(from_city="Denov", to_city="Termiz", price_per_person=80000, is_active=True))
+    db.add(Route(from_city="Termiz", to_city="Sariosiyo", price_per_person=90000, is_active=True))
+    db.commit()
+
     store = BotStore()
     _make_driver(db, balance=100000)
-    order = store.create_order(
+
+    denov = store.create_order(
+        passenger_telegram_id=7020, passenger_name="P", passenger_phone="+998900000020",
+        from_city="Denov", to_city="Termiz", person_count=1, departure_time="Hozir",
+    )
+    assert denov.price == 80000
+    assert denov.commission == config.COMMISSION_PER_PERSON
+
+    shargun = store.create_order(
+        passenger_telegram_id=7021, passenger_name="P", passenger_phone="+998900000021",
+        from_city="Termiz", to_city="Sharg'un", person_count=2, departure_time="Hozir",
+    )
+    assert shargun.price == 180000
+    assert shargun.commission == 2 * config.COMMISSION_PER_PERSON
+
+    res = store.assign_order(denov.id, 1001)
+    assert res.ok is True
+    assert res.price == config.COMMISSION_PER_PERSON
+    assert store.get_balance(1001) == 100000 - config.COMMISSION_PER_PERSON
+
+
+def test_accept_no_auto_refund_on_driver_cancel_but_refunds_early_passenger_cancel(db):
+    store = BotStore()
+    _make_driver(db, balance=100000)
+
+    # 1. Driver self-cancel MUST NOT auto-refund commission (anti-fraud policy).
+    order1 = store.create_order(
         passenger_telegram_id=7002, passenger_name="P", passenger_phone="+998900000000",
         from_city="A", to_city="B", person_count=1, departure_time="Hozir",
     )
-    store.assign_order(order.id, 1001)
-    assert store.get_balance(1001) == 100000 - config.COMMISSION_PER_PERSON
+    store.assign_order(order1.id, 1001)
+    expected_after_first = 100000 - config.COMMISSION_PER_PERSON
+    assert store.get_balance(1001) == expected_after_first
 
-    cancelled, refunded = store.cancel_order(order.id, cancelled_by="driver", actor="Ali")
-    assert cancelled.status == "cancelled"
-    assert refunded is True
-    assert store.get_balance(1001) == 100000  # fully refunded
+    cancelled1, refunded1 = store.cancel_order(order1.id, cancelled_by="driver", actor="Ali")
+    assert cancelled1.status == "cancelled"
+    assert refunded1 is False
+    assert store.get_balance(1001) == expected_after_first
+
+    # 2. Early passenger cancel (< 15 min) DOES auto-refund commission.
+    order2 = store.create_order(
+        passenger_telegram_id=7009, passenger_name="P2", passenger_phone="+998900000009",
+        from_city="A", to_city="B", person_count=1, departure_time="Hozir",
+    )
+    store.assign_order(order2.id, 1001)
+    assert store.get_balance(1001) == expected_after_first - config.COMMISSION_PER_PERSON
+
+    cancelled2, refunded2 = store.cancel_order(order2.id, cancelled_by="passenger", actor="P2")
+    assert cancelled2.status == "cancelled"
+    assert refunded2 is True
+    assert store.get_balance(1001) == expected_after_first
 
 
 def test_cancel_new_order_no_refund(db):

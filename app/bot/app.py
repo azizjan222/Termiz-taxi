@@ -187,12 +187,16 @@ def _register_handlers(app) -> None:
     app.add_handler(CallbackQueryHandler(payments.cabinet_topup, pattern="^cabinet_topup$"))
     app.add_handler(CallbackQueryHandler(payments.select_amount, pattern="^topup_amount_"))
     app.add_handler(CallbackQueryHandler(payments.approve_receipt, pattern="^topup_(ok|no)_"))
-    app.add_handler(CallbackQueryHandler(payments.approve_app_topup, pattern="^apppay_(ok|no)_"))
+    app.add_handler(CallbackQueryHandler(payments.approve_app_topup, pattern="^apppay_(ok|no|amt)_"))
+    app.add_handler(CallbackQueryHandler(payments.start_edit_payment_amount, pattern="^(apppay|topup)_edit_"))
     app.add_handler(CallbackQueryHandler(driver_pdf_callback, pattern="^drvpdf_"))
     app.add_handler(CallbackQueryHandler(driver_doc_review_callback, pattern="^drvdoc_(ok|no)_"))
     app.add_handler(CallbackQueryHandler(
         orders.order_action_callback,
         pattern="^(order_close|driver_cancel|passenger_cancel)_"))
+    app.add_handler(CallbackQueryHandler(
+        orders.admin_order_refund_callback,
+        pattern="^ordref_(ok|no)_"))
     app.add_handler(CallbackQueryHandler(admin_actions.stats_callback, pattern="^stat_"))
 
     # Global error handler. Without one, any exception inside a handler was logged by PTB

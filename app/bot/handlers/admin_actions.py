@@ -75,6 +75,7 @@ async def handle_admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }:
         admin_state = None
         context.user_data.pop("admin_state", None)
+        context.user_data.pop("edit_payment_caption_meta", None)
 
     if text == kb.BTN_ADMIN_BACK:
         from app.bot.handlers.menu import start
@@ -107,6 +108,10 @@ async def handle_admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _send_site_links(update)
         return
 
+    if isinstance(admin_state, str) and admin_state.startswith("edit_payment:"):
+        from app.bot.handlers.payments import handle_admin_edit_payment_amount
+        await handle_admin_edit_payment_amount(update, context)
+        return
     if admin_state in ("ban", "unban"):
         if not text.isdigit():
             await update.message.reply_text("❗ ID raqam bo'lishi kerak.")

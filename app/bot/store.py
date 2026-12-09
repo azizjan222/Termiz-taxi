@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 
 from app import config
 from app.database import get_session
-from app.models import BalanceTransaction, Driver, Order, OrderHistory, Setting
+from app.models import BalanceTransaction, Driver, Order, OrderHistory, Route, Setting
 
 logger = logging.getLogger("sarixgo.bot.store")
 
@@ -381,8 +381,48 @@ class BotStore:
     # Bot orders (Order table, source="bot")
     # ------------------------------------------------------------------ #
     def order_price(self, person_count: int) -> int:
-        """Flat bot pricing: COMMISSION_PER_PERSON per seat (was hard-coded 10000)."""
+        """Flat bot commission: COMMISSION_PER_PERSON per seat (was hard-coded 10000)."""
         return max(1, int(person_count)) * config.COMMISSION_PER_PERSON
+
+    @staticmethod
+    def _normalize_city(name: str | None) -> str:
+        text = (name or "").strip()
+        for ch in ("\u2018", "\u2019", "\u02bb", "\u02bc", "`"):
+            text = text.replace(ch, "'")
+        return text
+
+    @classmethod
+    def _lookup_route_fare(
+        cls,
+        session,
+        from_city: str,
+        to_city: str,
+        person_count: int,
+    ) -> int:
+        """Return total passenger fare from active Route tariffs, or 0 (Kelishiladi)."""
+        seats = max(1, int(person_count))
+        src = cls._normalize_city(from_city)
+        dst = cls._normalize_city(to_city)
+        if not src or not dst:
+            return 0
+
+        def _aliases(city: str) -> list[str]:
+            out = [city]
+            low = city.lower()
+            if low in ("sharg'un", "shargun"):
+                out.append("Sariosiyo")
+            return out
+
+        for f_cand in _aliases(src):
+            for t_cand in _aliases(dst):
+                route = (
+                    session.query(Route)
+                    .filter_by(from_city=f_cand, to_city=t_cand, is_active=True)
+                    .first()
+                )
+                if route and route.price_per_person and route.price_per_person > 0:
+                    return int(route.price_per_person) * seats
+        return 0
 
     def create_order(
         self,
@@ -400,7 +440,8 @@ class BotStore:
     ) -> Order:
         session = self._session_factory()
         try:
-            price = self.order_price(person_count)
+            commission = self.order_price(person_count)
+            fare = self._lookup_route_fare(session, from_city, to_city, person_count)
             order = Order(
                 passenger_telegram_id=passenger_telegram_id,
                 passenger_name=passenger_name,
@@ -411,8 +452,8 @@ class BotStore:
                 from_lat=from_lat,
                 from_lon=from_lon,
                 person_count=person_count,
-                price=price,
-                commission=price,
+                price=fare,
+                commission=commission,
                 departure_time=departure_time,
                 note=note,
                 status="new",
@@ -469,7 +510,7 @@ class BotStore:
                 .with_for_update()
                 .first()
             )
-            price = int(order.price or self.order_price(order.person_count or 1))
+            price = int(order.commission or self.order_price(order.person_count or 1))
             if not driver:
                 return AssignResult(ok=False, reason="not_registered", price=price)
             if not driver.is_verified:
@@ -477,6 +518,15 @@ class BotStore:
                     ok=False,
                     reason="verification_pending" if driver.documents_submitted else "documents_required",
                     price=price,
+                    new_balance=int(driver.balance or 0),
+                )
+            from app.services.anti_fraud import get_driver_cancel_cooldown_remaining
+            cooldown_min = get_driver_cancel_cooldown_remaining(session, driver.id)
+            if cooldown_min > 0:
+                return AssignResult(
+                    ok=False,
+                    reason="cooldown",
+                    price=cooldown_min,
                     new_balance=int(driver.balance or 0),
                 )
             if int(driver.balance or 0) < price:
@@ -643,7 +693,18 @@ class BotStore:
             session.refresh(order)
 
             refunded = False
-            if was_accepted and order.driver_telegram_id:
+            # Anti-fraud rule:
+            # - If the DRIVER cancels a bot order themselves, commission is NOT
+            #   automatically refunded (admin can review & refund via 1-tap button).
+            # - If the PASSENGER cancels within COMMISSION_WINDOW_MINUTES (15 min),
+            #   auto-refund as before; after 15 min, admin decides via 1-tap button.
+            past_window = bool(
+                order.accepted_at
+                and (cancelled_at - order.accepted_at)
+                >= timedelta(minutes=config.COMMISSION_WINDOW_MINUTES)
+            )
+            allow_auto_refund = (cancelled_by == "passenger") and not past_window
+            if was_accepted and allow_auto_refund and order.driver_telegram_id:
                 driver = (
                     session.query(Driver)
                     .filter_by(telegram_id=order.driver_telegram_id)
@@ -663,7 +724,7 @@ class BotStore:
                     refund_amount = (
                         abs(int(charged.amount or 0))
                         if charged is not None
-                        else int(order.price or self.order_price(order.person_count or 1))
+                        else int(order.commission or self.order_price(order.person_count or 1))
                     )
                     driver.balance = int(driver.balance or 0) + refund_amount
                     order.commission_collected = False

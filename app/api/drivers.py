@@ -1299,6 +1299,18 @@ async def accept_order(request: web.Request) -> web.Response:
         if denied:
             return denied
 
+        from app.services.anti_fraud import get_driver_cancel_cooldown_remaining
+        cooldown_min = get_driver_cancel_cooldown_remaining(session, d.id)
+        if cooldown_min > 0:
+            return web.json_response({
+                "error": (
+                    f"Oxirgi 24 soatda bir nechta zakasni bekor qilganingiz uchun "
+                    f"yangi zakas olish vaqtincha cheklangan. Qolgan vaqt: {cooldown_min} daqiqa."
+                ),
+                "code": "cancel_cooldown",
+                "cooldown_minutes": cooldown_min,
+            }, status=429)
+
         # Active-order limit: a driver may hold up to MAX_ACTIVE_NONPARCEL_ORDERS active
         # taxi/full-car orders at once. Parcel (pochta) orders are UNLIMITED and don't
         # count toward the limit. The driver must close (complete) some orders before
@@ -1864,6 +1876,7 @@ async def cancel_by_driver(request: web.Request) -> web.Response:
                     "status": "cancelled",
                     "cancelled_at": now,
                     "cancelled_by": "driver",
+                    "cancel_reason": cancel_reason or None,
                 },
                 synchronize_session=False,
             )
@@ -2061,7 +2074,21 @@ async def cancel_by_driver(request: web.Request) -> web.Response:
                 order.id,
                 False,
                 cancelled_by="driver",
+                reason=cancel_reason,
+                offer_refund_buttons=bool(order.commission_collected),
                 bot=bot_instance,
+            )
+        except Exception:
+            pass
+
+        try:
+            from app.services.anti_fraud import evaluate_and_alert_driver_cancellations
+            await evaluate_and_alert_driver_cancellations(
+                d.id if d else driver.id,
+                trigger_order_id=order.id,
+                cancelled_by="driver",
+                reason=cancel_reason,
+                bot=request.app.get("bot"),
             )
         except Exception:
             pass

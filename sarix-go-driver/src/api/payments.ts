@@ -97,3 +97,34 @@ export async function submitTopupScreenshot(
   );
   return response.data;
 }
+
+export interface DriverPaymentItem {
+  id: number;
+  amount: number;
+  bonus_amount: number;
+  provider: string;
+  status: 'pending' | 'processing' | 'approved' | 'rejected' | 'cancelled' | string;
+  created_at: string | null;
+  processed_at: string | null;
+}
+
+export interface DriverPaymentsSummary {
+  total_approved_amount: number;
+  approved_count: number;
+  pending_count: number;
+  rejected_count: number;
+}
+
+export interface DriverPaymentsResponse {
+  payments: DriverPaymentItem[];
+  summary: DriverPaymentsSummary;
+}
+
+export async function listMyPayments(
+  status?: 'pending' | 'approved' | 'rejected' | 'cancelled'
+): Promise<DriverPaymentsResponse> {
+  const response = await api.get<DriverPaymentsResponse>('/api/driver/payments', {
+    params: status ? { status } : undefined,
+  });
+  return response.data;
+}

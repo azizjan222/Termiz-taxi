@@ -199,6 +199,20 @@ export default function ActiveOrdersScreen() {
           <Icon name="compass" size={15} color={colors.primary} />
           <Text style={styles.quickNavBtnText}>{t('more.navigation')}</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.quickCancelBtn}
+          onPress={() =>
+            router.push({
+              pathname: '/order/[id]',
+              params: { id: item.id.toString(), openCancel: '1' },
+            })
+          }
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel={t('order.cancelOrderBtn')}
+        >
+          <Icon name="cancelled" size={16} color={colors.error} />
+        </TouchableOpacity>
       </View>
     </TouchableOpacity>
   );
@@ -331,6 +345,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.small,
     color: colors.primary,
     fontWeight: '800',
+  },
+  quickCancelBtn: {
+    width: 40,
+    height: 38,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.errorLight,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
   },
   // `emptyList` gives the ListEmptyComponent room to centre itself while still living
   // inside the scroll view that owns the RefreshControl.

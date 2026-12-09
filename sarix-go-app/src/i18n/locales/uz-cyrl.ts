@@ -239,6 +239,13 @@ export default {
     quickChatReady: '👋 Тайёрман, чиқяпман',
     quickChatLocation: '📍 Локация бўйича келинг',
     quickChatWait: '⏳ 2 дақиқа кутинг, чиқяпман',
+    cancelModalTitle: 'Буюртмани бекор қилиш',
+    cancelModalSub: 'Бекор қилиш сабабини танланг',
+    cancelConfirmBtn: 'Бекор қилиш',
+    cancelReasonDriverAsked: 'Ҳайдовчи бекор қилишни сўради',
+    cancelReasonDriverFar: 'Ҳайдовчи узоқда ёки кечикмоқда',
+    cancelReasonPlansChanged: 'Режам ўзгарди',
+    cancelReasonFoundAnother: 'Бошқа машина топдим',
   },
   status: {
     new: 'Янги',

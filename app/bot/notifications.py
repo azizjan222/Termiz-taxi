@@ -208,6 +208,9 @@ async def notify_admin_order_cancelled(
     refunded: bool = False,
     *,
     cancelled_by: str = "passenger",
+    reason: str = "",
+    offer_refund_buttons: bool = False,
+    urgent_fraud: bool = False,
     bot=None,
 ):
     """Notify ADMIN_ID in real time whenever any order is cancelled or expires."""
@@ -217,6 +220,10 @@ async def notify_admin_order_cancelled(
     from app.models import Driver, Order
 
     from_city = to_city = passenger_name = passenger_phone = driver_label = source = None
+    stored_reason = ""
+    commission_collected = False
+    commission_amount = 0
+    has_driver = False
     session = get_session()
     try:
         order = session.query(Order).filter_by(id=order_id).first()
@@ -226,6 +233,10 @@ async def notify_admin_order_cancelled(
             passenger_name = order.passenger_name
             passenger_phone = order.passenger_phone
             source = order.source or "app"
+            stored_reason = order.cancel_reason or ""
+            commission_collected = bool(order.commission_collected)
+            commission_amount = int(order.commission or 0)
+            has_driver = bool(order.driver_id)
             if not driver_telegram_id and order.driver_telegram_id:
                 driver_telegram_id = order.driver_telegram_id
             if not cancelled_by and order.cancelled_by:
@@ -240,7 +251,9 @@ async def notify_admin_order_cancelled(
     finally:
         session.close()
 
-    if cancelled_by == "driver":
+    if urgent_fraud:
+        header = "🚨 <b>DIQQAT: Yo'lovchi «Haydovchi bekor qilishni so'radi» deb belgiladi!</b>"
+    elif cancelled_by == "driver":
         header = "🚫 <b>Haydovchi zakasni bekor qildi (Otkaz)</b>"
     elif cancelled_by in ("system", "expired"):
         header = "⌛ <b>Zakas vaqti tugadi (Otkaz — haydovchi topilmadi)</b>"
@@ -250,7 +263,7 @@ async def notify_admin_order_cancelled(
     source_tag = "Telegram bot" if source == "bot" else "Sarix Go ilovasi"
     lines = [
         header,
-        f"🧷 Zakas: <b>#{order_id}</b> <i>({source_tag})</i>",
+        f"🧷 Zakas: <b>#{int(order_id)}</b> <i>({source_tag})</i>",
     ]
     if from_city or to_city:
         lines.append(f"📍 Yo'nalish: <b>{escape(str(from_city or '—'))} ➔ {escape(str(to_city or '—'))}</b>")
@@ -263,8 +276,32 @@ async def notify_admin_order_cancelled(
         lines.append(f"🚖 Haydovchi: {escape(driver_label)}")
     elif driver_telegram_id:
         lines.append(f"🚖 Haydovchi ID: <code>{driver_telegram_id}</code>")
+
+    effective_reason = (reason or stored_reason or "").strip()
+    if effective_reason:
+        lines.append(f"📝 Sabab: <i>{escape(effective_reason[:140])}</i>")
+
     if refunded:
         lines.append("💰 Komissiya haydovchiga qaytarildi.")
+    elif offer_refund_buttons and commission_collected and has_driver:
+        amt_str = f"{commission_amount:,}".replace(",", " ")
+        lines.append(
+            f"🔒 Komissiya (<b>{amt_str} so'm</b>) ushlab qolindi — "
+            "qaytarish kerak bo'lsa pastdagi tugmani bosing:"
+        )
+
+    reply_markup = None
+    if offer_refund_buttons and commission_collected and has_driver and not refunded:
+        reply_markup = InlineKeyboardMarkup([[
+            InlineKeyboardButton(
+                "💰 Komissiyani qaytarish",
+                callback_data=f"ordref_ok_{int(order_id)}",
+            ),
+            InlineKeyboardButton(
+                "❌ Qaytarilmasin",
+                callback_data=f"ordref_no_{int(order_id)}",
+            ),
+        ]])
 
     own_bot = False
     if bot is None:
@@ -275,7 +312,12 @@ async def notify_admin_order_cancelled(
     try:
         if own_bot:
             await bot.initialize()
-        await bot.send_message(chat_id=ADMIN_ID, text="\n".join(lines), parse_mode="HTML")
+        await bot.send_message(
+            chat_id=ADMIN_ID,
+            text="\n".join(lines),
+            parse_mode="HTML",
+            reply_markup=reply_markup,
+        )
     except Exception as e:
         logger.error("Failed to notify admin about cancel: %s", e)
     finally:

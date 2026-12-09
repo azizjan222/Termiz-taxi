@@ -268,6 +268,48 @@ export default function TopUpScreen() {
     }
   };
 
+  const performCardTopupUpload = async (amt: number, shotUri: string) => {
+    setSubmitting(true);
+    try {
+      const res = await submitTopupScreenshot(amt, shotUri);
+      await loadDriver();
+      if (aliveRef.current) setScreenshot(null);
+      if (!focusedRef.current) return;
+      if (res.status === 'approved' || res.auto_approved) {
+        Alert.alert(
+          t('topUp.autoApprovedTitle'),
+          t('topUp.autoApprovedBody', { amount: formatPrice(amt) }),
+          [
+            {
+              text: t('paymentHistory.shortBtn'),
+              onPress: () => router.replace('/payment-history'),
+            },
+            { text: t('common.close'), onPress: () => router.back() },
+          ],
+          { cancelable: false }
+        );
+      } else {
+        Alert.alert(
+          t('topUp.sentTitle'),
+          res.message || t('topUp.pendingNotice'),
+          [
+            {
+              text: t('paymentHistory.shortBtn'),
+              onPress: () => router.replace('/payment-history'),
+            },
+            { text: t('common.close'), onPress: () => router.back() },
+          ],
+          { cancelable: false }
+        );
+      }
+    } catch (e: any) {
+      if (!focusedRef.current) return;
+      Alert.alert(t('common.error'), describeApiError(e, t));
+    } finally {
+      if (aliveRef.current) setSubmitting(false);
+    }
+  };
+
   const submitCardTopup = async () => {
     const amt = getActualAmount();
     if (amt < MIN_AMOUNT) {
@@ -286,33 +328,20 @@ export default function TopUpScreen() {
       Alert.alert(t('topUp.needScreenshot'), t('topUp.needScreenshotBody'));
       return;
     }
-    setSubmitting(true);
-    try {
-      const res = await submitTopupScreenshot(amt, screenshot);
-      await loadDriver();
-      if (aliveRef.current) setScreenshot(null);
-      if (!focusedRef.current) return;
-      if (res.status === 'approved' || res.auto_approved) {
-        Alert.alert(
-          t('topUp.autoApprovedTitle'),
-          t('topUp.autoApprovedBody', { amount: formatPrice(amt) }),
-          [{ text: t('common.close'), onPress: () => router.back() }],
-          { cancelable: false }
-        );
-      } else {
-        Alert.alert(
-          t('topUp.sentTitle'),
-          res.message || t('topUp.pendingNotice'),
-          [{ text: t('common.close'), onPress: () => router.back() }],
-          { cancelable: false }
-        );
-      }
-    } catch (e: any) {
-      if (!focusedRef.current) return;
-      Alert.alert(t('common.error'), describeApiError(e, t));
-    } finally {
-      if (aliveRef.current) setSubmitting(false);
-    }
+    const shotUri = screenshot;
+    Alert.alert(
+      t('topUp.confirmAmountTitle', { amount: formatPrice(amt) }),
+      t('topUp.confirmAmountBody', { amount: formatPrice(amt) }),
+      [
+        { text: t('topUp.changeAmountBtn'), style: 'cancel' },
+        {
+          text: t('topUp.confirmSendAmountBtn', { amount: formatPrice(amt) }),
+          onPress: () => {
+            performCardTopupUpload(amt, shotUri);
+          },
+        },
+      ]
+    );
   };
 
   const handleTopUp = async () => {
@@ -437,7 +466,19 @@ export default function TopUpScreen() {
           />
         </TouchableOpacity>
         <Text style={styles.title}>{t('topUp.title')}</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity
+          onPress={() => router.push('/payment-history')}
+          style={styles.backBtn}
+          disabled={submitting || loading}
+          accessibilityRole="button"
+          accessibilityLabel={t('paymentHistory.title')}
+        >
+          <Icon
+            name="history"
+            size={22}
+            color={submitting || loading ? colors.textMuted : colors.primary}
+          />
+        </TouchableOpacity>
       </View>
 
       <KeyboardAvoidingView

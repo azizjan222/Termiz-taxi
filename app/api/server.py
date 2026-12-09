@@ -639,6 +639,7 @@ def create_app(bot=None) -> web.Application:
         r"/api/payments/atmos/{id:\d+}/verify", payments_api.verify_atmos_payment
     )
     # Click/Payme remain unrouted until their merchant flows are certified.
+    app.router.add_get("/api/driver/payments", payments_api.list_driver_payments)
     app.router.add_post("/api/driver/payments/topup", payments_api.topup_with_screenshot)
     app.router.add_get(r"/api/payments/{id:\d+}/status", payments_api.get_payment_status)
     app.router.add_get(r"/api/payments/{id:\d+}/receipt", payments_api.get_payment_receipt)

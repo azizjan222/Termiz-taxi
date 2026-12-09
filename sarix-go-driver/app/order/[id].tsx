@@ -77,7 +77,7 @@ export default function OrderDetailScreen() {
   const { t } = useTranslation();
   const colors = useThemeStore((s) => s.colors);
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, openCancel } = useLocalSearchParams<{ id: string; openCancel?: string }>();
   const numericOrderId = Number(id);
   const isValidOrderId = Number.isInteger(numericOrderId) && numericOrderId > 0;
 
@@ -119,6 +119,15 @@ export default function OrderDetailScreen() {
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [selectedCancelReason, setSelectedCancelReason] = useState<string>('');
   const [cancellingOrder, setCancellingOrder] = useState(false);
+  const openCancelConsumedRef = useRef(false);
+
+  useEffect(() => {
+    if (openCancel === '1' && order && !cancelled && !gone && !openCancelConsumedRef.current) {
+      openCancelConsumedRef.current = true;
+      setSelectedCancelReason('');
+      setCancelModalVisible(true);
+    }
+  }, [openCancel, order, cancelled, gone]);
 
   // Imperative handle + live driver position for the in-app pickup map.
   const mapRef = useRef<YandexMapHandle>(null);
@@ -841,16 +850,34 @@ export default function OrderDetailScreen() {
         <View style={styles.headerCenter}>
           <Text style={styles.title}>{t('order.orderNumber', { id: order.id })}</Text>
         </View>
-        <View style={styles.serviceChip}>
-          <IconText
-            name={serviceIcon}
-            size={13}
-            color={colors.primary}
-            textStyle={styles.serviceChipText}
+        {!cancelled && !gone ? (
+          <TouchableOpacity
+            style={styles.headerCancelBtn}
+            onPress={() => {
+              setSelectedCancelReason('');
+              setCancelModalVisible(true);
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={t('order.cancelOrderBtn')}
           >
-            {serviceBadgeLabel}
-          </IconText>
-        </View>
+            <Icon name="cancelled" size={14} color={colors.error} />
+            <Text style={styles.headerCancelBtnText} numberOfLines={1}>
+              {t('order.cancelConfirmBtn')}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.serviceChip}>
+            <IconText
+              name={serviceIcon}
+              size={13}
+              color={colors.primary}
+              textStyle={styles.serviceChipText}
+            >
+              {serviceBadgeLabel}
+            </IconText>
+          </View>
+        )}
       </View>
 
       <ScrollView
@@ -1363,8 +1390,8 @@ export default function OrderDetailScreen() {
           </View>
         )}
 
-        {/* Driver Cancel Order action (available before trip starts) */}
-        {!enRoute && !cancelled && !gone && (
+        {/* Driver Cancel Order action (available while order is accepted or in progress) */}
+        {!cancelled && !gone && (
           <TouchableOpacity
             style={styles.cancelOrderBtn}
             onPress={() => {
@@ -1514,6 +1541,12 @@ export default function OrderDetailScreen() {
           <View style={styles.cancelModalCard}>
             <Text style={styles.cancelModalTitle}>{t('order.cancelModalTitle')}</Text>
             <Text style={styles.cancelModalSub}>{t('order.cancelModalSub')}</Text>
+            <View style={styles.cancelNoRefundBanner}>
+              <Icon name="warning" size={18} color={colors.error} />
+              <Text style={styles.cancelNoRefundText}>
+                {t('order.cancelNoRefundWarning')}
+              </Text>
+            </View>
             <View style={styles.cancelReasonsList}>
               {[
                 t('order.cancelReasonNoAnswer'),
@@ -1806,6 +1839,22 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.primary,
+  },
+  headerCancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.errorLight,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+  },
+  headerCancelBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.error,
   },
   title: {
     fontSize: 17,
@@ -2546,7 +2595,26 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     textAlign: 'center',
+    marginBottom: spacing.sm,
+  },
+  cancelNoRefundBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.errorLight,
+    borderWidth: 1,
+    borderColor: colors.error,
+    borderRadius: radius.md,
+    paddingVertical: 9,
+    paddingHorizontal: 11,
     marginBottom: spacing.md,
+  },
+  cancelNoRefundText: {
+    ...typography.small,
+    color: colors.error,
+    fontWeight: '700',
+    flex: 1,
+    lineHeight: 17,
   },
   cancelReasonsList: {
     gap: 8,

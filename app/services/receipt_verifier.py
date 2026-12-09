@@ -60,7 +60,13 @@ def _clean_int_amount(raw) -> int | None:
     if isinstance(raw, (int, float)):
         val = int(round(raw))
         return val if val > 0 else None
-    digits = re.sub(r"[^\d]", "", str(raw))
+    text = str(raw).strip()
+    if not text:
+        return None
+    # Strip trailing tiyin decimals like "20,000.00 UZS" or "20 000,00" so we
+    # never multiply the receipt amount by 100 when removing separators.
+    text = re.sub(r"[.,]\d{1,2}(?=\D*$)", "", text)
+    digits = re.sub(r"[^\d]", "", text)
     if not digits:
         return None
     try:

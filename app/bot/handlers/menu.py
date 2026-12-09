@@ -85,6 +85,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await check_access(update, context):
         return
     context.user_data.pop("admin_state", None)
+    context.user_data.pop("edit_payment_caption_meta", None)
 
     text = update.message.text
     user_id = update.effective_user.id

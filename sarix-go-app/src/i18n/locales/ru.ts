@@ -239,6 +239,13 @@ export default {
     quickChatReady: '👋 Готов(а), выхожу',
     quickChatLocation: '📍 Подъезжайте по геолокации',
     quickChatWait: '⏳ Подождите 2 минуты, выхожу',
+    cancelModalTitle: 'Отмена заказа',
+    cancelModalSub: 'Выберите причину отмены',
+    cancelConfirmBtn: 'Отменить',
+    cancelReasonDriverAsked: 'Водитель попросил отменить заказ',
+    cancelReasonDriverFar: 'Водитель далеко или задерживается',
+    cancelReasonPlansChanged: 'Изменились планы',
+    cancelReasonFoundAnother: 'Нашёл(ла) другую машину',
   },
   status: {
     new: 'Новый',

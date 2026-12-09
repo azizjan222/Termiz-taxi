@@ -30,6 +30,7 @@ import {
   sendOrderMessage,
   type Order,
   type OrderChatMessage,
+  type PassengerCancelReasonCode,
 } from '../../src/api/orders';
 import { getOrderRatingStatus } from '../../src/api/ratings';
 import {
@@ -196,6 +197,8 @@ export default function OrderDetailScreen() {
   // is a full React commit behind a fast second tap.
   const cancelInFlightRef = useRef(false);
   const [cancelling, setCancelling] = useState(false);
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [selectedCancelCode, setSelectedCancelCode] = useState<PassengerCancelReasonCode | null>(null);
   // Map handle + readiness, so we can live-follow the driver as they move.
   const mapRef = useRef<YandexMapHandle>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -594,28 +597,49 @@ export default function OrderDetailScreen() {
     }
   };
 
+  const submitPassengerCancel = async (
+    reasonCode?: PassengerCancelReasonCode,
+    reasonText?: string
+  ) => {
+    if (cancelInFlightRef.current) return;
+    cancelInFlightRef.current = true;
+    setCancelling(true);
+    try {
+      await cancelOrder(
+        parseInt(id),
+        reasonCode ? { reason_code: reasonCode, reason: reasonText } : undefined
+      );
+      setCancelModalVisible(false);
+      router.replace('/(tabs)/home');
+    } catch {
+      cancelInFlightRef.current = false;
+      setCancelling(false);
+      Alert.alert(t('common.error'), t('errors.networkError'));
+    }
+  };
+
   const handleCancel = () => {
+    if (order?.status === 'accepted') {
+      setSelectedCancelCode(null);
+      setCancelModalVisible(true);
+      return;
+    }
     Alert.alert(t('order.cancelOrder'), t('common.confirm') + '?', [
       { text: t('common.no'), style: 'cancel' },
       {
         text: t('common.yes'),
         style: 'destructive',
-        onPress: async () => {
-          if (cancelInFlightRef.current) return;
-          cancelInFlightRef.current = true;
-          setCancelling(true);
-          try {
-            await cancelOrder(parseInt(id));
-            router.replace('/(tabs)/home');
-          } catch {
-            cancelInFlightRef.current = false;
-            setCancelling(false);
-            Alert.alert(t('common.error'), t('errors.networkError'));
-          }
-        },
+        onPress: () => submitPassengerCancel(),
       },
     ]);
   };
+
+  const cancelReasonOptions: Array<{ code: PassengerCancelReasonCode; label: string }> = [
+    { code: 'driver_asked_cancel', label: t('order.cancelReasonDriverAsked') },
+    { code: 'driver_too_far', label: t('order.cancelReasonDriverFar') },
+    { code: 'plans_changed', label: t('order.cancelReasonPlansChanged') },
+    { code: 'found_another', label: t('order.cancelReasonFoundAnother') },
+  ];
 
   if (!order && loadError && !loading) {
     return (
@@ -853,9 +877,9 @@ export default function OrderDetailScreen() {
         {/* Modern Driver & Vehicle Card */}
         {order.driver && (
           <View style={styles.driverCard}>
-            {/* 1. Vehicle Showcase Box (Car Model + Color on left, License Plate on right) */}
+            {/* 1. Vehicle Showcase Box (Full car model on top, color + license plate below) */}
             <View style={styles.vehicleHeroBox}>
-              <View style={styles.vehicleLeft}>
+              <View style={styles.vehicleTopRow}>
                 <View
                   style={[
                     styles.carModelBadge,
@@ -868,44 +892,45 @@ export default function OrderDetailScreen() {
                     color={carVisual.accentColor}
                   />
                 </View>
-                <View style={styles.vehicleTextCol}>
-                  <Text style={styles.carModelText} numberOfLines={1}>
-                    {order.driver.car_model || t('common.car', 'Avtomobil')}
-                  </Text>
-                  <View style={styles.carColorRow}>
-                    <View
-                      style={[
-                        styles.carColorDot,
-                        {
-                          backgroundColor: colorInfo.swatchHex,
-                          borderColor: colorInfo.swatchBorder,
-                        },
-                      ]}
-                    />
-                    <Text style={styles.carColorText} numberOfLines={1}>
-                      {t('order.carColorLabel', { color: colorInfo.label })}
-                    </Text>
-                  </View>
-                </View>
+                <Text style={styles.carModelText} numberOfLines={2}>
+                  {order.driver.car_model || t('common.car', 'Avtomobil')}
+                </Text>
               </View>
 
-              {order.driver.car_number ? (
-                <View style={styles.plateBadge}>
-                  <View style={styles.plateFlagSection}>
-                    <View style={styles.uzFlagBox}>
-                      <View style={styles.uzFlagBlue} />
-                      <View style={styles.uzFlagRed} />
-                      <View style={styles.uzFlagWhite} />
-                      <View style={styles.uzFlagRed} />
-                      <View style={styles.uzFlagGreen} />
-                    </View>
-                    <Text style={styles.plateUzCode}>UZ</Text>
-                  </View>
-                  <Text style={styles.plateBadgeText}>
-                    {formatUzPlate(order.driver.car_number)}
+              <View style={styles.vehicleBottomRow}>
+                <View style={styles.carColorRow}>
+                  <View
+                    style={[
+                      styles.carColorDot,
+                      {
+                        backgroundColor: colorInfo.swatchHex,
+                        borderColor: colorInfo.swatchBorder,
+                      },
+                    ]}
+                  />
+                  <Text style={styles.carColorText} numberOfLines={1}>
+                    {t('order.carColorLabel', { color: colorInfo.label })}
                   </Text>
                 </View>
-              ) : null}
+
+                {order.driver.car_number ? (
+                  <View style={styles.plateBadge}>
+                    <View style={styles.plateFlagSection}>
+                      <View style={styles.uzFlagBox}>
+                        <View style={styles.uzFlagBlue} />
+                        <View style={styles.uzFlagRed} />
+                        <View style={styles.uzFlagWhite} />
+                        <View style={styles.uzFlagRed} />
+                        <View style={styles.uzFlagGreen} />
+                      </View>
+                      <Text style={styles.plateUzCode}>UZ</Text>
+                    </View>
+                    <Text style={styles.plateBadgeText}>
+                      {formatUzPlate(order.driver.car_number)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
 
             {/* 2. Driver Profile Row */}
@@ -1434,6 +1459,81 @@ export default function OrderDetailScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Passenger Cancel Reason Modal (shown when order is already accepted) */}
+      <Modal
+        visible={cancelModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !cancelling && setCancelModalVisible(false)}
+      >
+        <View style={styles.cancelBackdrop}>
+          <View style={styles.cancelModalCard}>
+            <Text style={styles.cancelModalTitle}>{t('order.cancelModalTitle')}</Text>
+            <Text style={styles.cancelModalSub}>{t('order.cancelModalSub')}</Text>
+            <View style={styles.cancelReasonsList}>
+              {cancelReasonOptions.map((opt) => {
+                const selected = selectedCancelCode === opt.code;
+                return (
+                  <TouchableOpacity
+                    key={opt.code}
+                    style={[
+                      styles.cancelReasonItem,
+                      selected && styles.cancelReasonItemActive,
+                    ]}
+                    onPress={() => setSelectedCancelCode(opt.code)}
+                    activeOpacity={0.8}
+                  >
+                    <View
+                      style={[
+                        styles.cancelReasonRadio,
+                        selected && styles.cancelReasonRadioActive,
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.cancelReasonText,
+                        selected && styles.cancelReasonTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.cancelModalActions}>
+              <TouchableOpacity
+                style={styles.cancelBackBtn}
+                onPress={() => setCancelModalVisible(false)}
+                disabled={cancelling}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.cancelBackBtnText}>{t('common.back')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.cancelConfirmBtn,
+                  (!selectedCancelCode || cancelling) && { opacity: 0.55 },
+                ]}
+                onPress={() => {
+                  if (!selectedCancelCode) return;
+                  const chosen = cancelReasonOptions.find((o) => o.code === selectedCancelCode);
+                  submitPassengerCancel(selectedCancelCode, chosen?.label);
+                }}
+                disabled={!selectedCancelCode || cancelling}
+                activeOpacity={0.85}
+              >
+                {cancelling ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.cancelConfirmBtnText}>{t('order.cancelConfirmBtn')}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1626,9 +1726,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...CARD_SHADOW,
   },
   vehicleHeroBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: colors.surface,
     borderRadius: 14,
     paddingHorizontal: 12,
@@ -1636,13 +1733,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 12,
-    gap: 8,
+    gap: 10,
   },
-  vehicleLeft: {
+  vehicleTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
     gap: 10,
+  },
+  vehicleBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   carModelBadge: {
     width: 40,
@@ -1651,19 +1753,17 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  vehicleTextCol: {
-    flex: 1,
-  },
   carModelText: {
-    fontSize: 16,
+    flex: 1,
+    fontSize: 17,
     fontWeight: '800',
     color: colors.text,
   },
   carColorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
+    flexShrink: 1,
+    gap: 6,
   },
   carColorDot: {
     width: 10,
@@ -1672,7 +1772,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
   },
   carColorText: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#475569',
     fontWeight: '700',
   },
@@ -2128,6 +2228,101 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     fontWeight: '700',
+  },
+  cancelBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  cancelModalCard: {
+    width: '100%',
+    backgroundColor: colors.card,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  cancelModalTitle: {
+    ...typography.h3,
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  cancelModalSub: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.md,
+  },
+  cancelReasonsList: {
+    gap: 8,
+    marginBottom: spacing.lg,
+  },
+  cancelReasonItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  cancelReasonItemActive: {
+    borderColor: colors.error,
+    backgroundColor: colors.errorLight,
+  },
+  cancelReasonRadio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: colors.textMuted,
+  },
+  cancelReasonRadioActive: {
+    borderColor: colors.error,
+    backgroundColor: colors.error,
+  },
+  cancelReasonText: {
+    ...typography.caption,
+    color: colors.text,
+    flex: 1,
+    fontWeight: '600',
+  },
+  cancelReasonTextActive: {
+    color: colors.error,
+    fontWeight: '800',
+  },
+  cancelModalActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  cancelBackBtn: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelBackBtnText: {
+    ...typography.bodyBold,
+    color: colors.textSecondary,
+  },
+  cancelConfirmBtn: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelConfirmBtnText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
 });
 

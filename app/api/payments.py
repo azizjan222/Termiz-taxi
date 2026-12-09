@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import hmac
+import html
 import logging
 import os
 import uuid
@@ -15,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import config
 from app.api.drivers import require_driver
+from app.api.timefmt import iso_utc
 from app.database import get_session
 from app.models import BalanceTransaction, Driver, Payment
 from app.services.dynamic_settings import (
@@ -70,17 +72,30 @@ def _delete_pending_payment_artifacts(payment_id: int, file_path: Path) -> bool:
     return False
 
 
-def credit_driver_payment(session, payment: Payment):
+def credit_driver_payment(session, payment: Payment, override_amount: int | None = None):
     """Atomically approve one pending payment and credit its driver exactly once.
 
     The pending -> processing conditional update is the idempotency gate. If another
     callback already claimed the row this returns ``None`` without changing money.
     Driver balance, one-time bonus flag, payment status, and immutable ledger row are
     committed by the caller as one transaction.
+
+    When ``override_amount`` is supplied (e.g. admin corrects a mismatched receipt
+    amount from 50 000 to the actual 20 000 shown on the bank screenshot), it is
+    validated against ``TOPUP_MIN_AMOUNT..TOPUP_MAX_AMOUNT`` and persisted to
+    ``payment.amount`` with the original requested amount recorded in the ledger note.
     """
     payment_id = payment.id
     if not payment_id:
         return None
+
+    if override_amount is not None:
+        try:
+            override_amount = int(override_amount)
+        except (TypeError, ValueError):
+            return None
+        if override_amount < config.TOPUP_MIN_AMOUNT or override_amount > config.TOPUP_MAX_AMOUNT:
+            return None
 
     # NOTE on transaction ownership: this helper does NOT own `session`, so it must not
     # roll it back. It used to call session.rollback() on the "already claimed" and
@@ -112,6 +127,10 @@ def credit_driver_payment(session, payment: Payment):
         session.commit()
         return None
 
+    original_amount = int(payment.amount or 0)
+    if override_amount is not None and override_amount != original_amount:
+        payment.amount = override_amount
+
     session.query(Driver).filter(
         Driver.id == driver.id,
         Driver.first_payment_bonus_granted == False,  # noqa: E712
@@ -132,6 +151,11 @@ def credit_driver_payment(session, payment: Payment):
     payment.status = "approved"
     payment.bonus_amount = bonus
     payment.processed_at = datetime.utcnow()
+    adjusted_suffix = (
+        f"; adjusted_from={original_amount}"
+        if (override_amount is not None and override_amount != original_amount)
+        else ""
+    )
     session.add(BalanceTransaction(
         driver_id=driver.id,
         amount=total,
@@ -140,7 +164,7 @@ def credit_driver_payment(session, payment: Payment):
         reference_type="payment",
         reference_id=payment.id,
         idempotency_key=f"payment:{payment.id}:approved",
-        note=f"{payment.provider} top-up; principal={payment.amount}; bonus={bonus}",
+        note=f"{payment.provider} top-up; principal={payment.amount}; bonus={bonus}{adjusted_suffix}",
     ))
     return payment.amount, bonus, driver
 
@@ -1108,6 +1132,8 @@ def start_payment_cleanup_scheduler() -> asyncio.Task:
 # legacy JSON `balanslar` dict. The in-app flow instead credits the DB Driver.balance.
 APP_TOPUP_OK_PREFIX = "apppay_ok_"
 APP_TOPUP_NO_PREFIX = "apppay_no_"
+APP_TOPUP_EDIT_PREFIX = "apppay_edit_"
+APP_TOPUP_AMT_PREFIX = "apppay_amt_"
 
 
 @require_driver
@@ -1400,9 +1426,9 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
                 bal_str = f"{new_balance:,}".replace(",", " ")
                 audit_caption = (
                     "🤖 <b>AVTO-TASDIQLANDI (ILOVA)</b>\n"
-                    f"👤 {drv_name}\n"
+                    f"👤 {html.escape(drv_name)}\n"
                     f"🆔 <code>{drv_tg}</code>\n"
-                    f"📞 {drv_phone}\n"
+                    f"📞 {html.escape(drv_phone)}\n"
                     f"💰 +{amount_str} so'm (Balans: {bal_str} so'm)\n"
                     f"🧷 Payment #{payment_id}"
                     f"{ai_note}"
@@ -1428,7 +1454,9 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             "message": "To'lov cheki tasdiqlandi! Balansingiz avtomatik to'ldirildi.",
         })
 
-    # Manual review path: send the screenshot to the admin via the bot with Approve/Reject buttons.
+    # Manual review path: send the screenshot to the admin via the bot with explicit amount
+    # buttons + edit-amount option so a driver's mistyped amount (e.g. 50 000 vs 20 000 receipt)
+    # is never blindly credited.
     bot = request.app.get("bot")
     if bot is None:
         logger.error("topup: bot is not available on app context")
@@ -1447,17 +1475,70 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("✅ Tasdiqlash", callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}")],
-            [InlineKeyboardButton("❌ Rad etish", callback_data=f"{APP_TOPUP_NO_PREFIX}{payment_id}")],
+        detected_amt = (
+            ai_verification.detected_amount
+            if (ai_verification and ai_verification.is_receipt and ai_verification.detected_amount)
+            else None
+        )
+        has_amount_mismatch = (
+            detected_amt is not None
+            and detected_amt != amount
+            and config.TOPUP_MIN_AMOUNT <= detected_amt <= config.TOPUP_MAX_AMOUNT
+        )
+
+        button_rows = []
+        mismatch_banner = ""
+        if has_amount_mismatch:
+            det_str = f"{detected_amt:,}".replace(",", " ")
+            mismatch_banner = (
+                f"\n⚠️ <b>DIQQAT! SUMMA MOS EMAS:</b>\n"
+                f"Ilovada kiritilgan: <b>{amount_str} so'm</b>\n"
+                f"Chekda aniqlangan: <b>{det_str} so'm</b>"
+            )
+            button_rows.append([
+                InlineKeyboardButton(
+                    f"✅ Chekdagi {det_str} so'mni tasdiqlash",
+                    callback_data=f"{APP_TOPUP_AMT_PREFIX}{payment_id}_{detected_amt}",
+                )
+            ])
+            button_rows.append([
+                InlineKeyboardButton(
+                    "✏️ Boshqa summa bilan tasdiqlash",
+                    callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
+                )
+            ])
+            button_rows.append([
+                InlineKeyboardButton(
+                    f"⚠️ So'ralgan {amount_str} so'mni tasdiqlash",
+                    callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
+                )
+            ])
+        else:
+            button_rows.append([
+                InlineKeyboardButton(
+                    f"✅ {amount_str} so'mni tasdiqlash",
+                    callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
+                )
+            ])
+            button_rows.append([
+                InlineKeyboardButton(
+                    "✏️ Boshqa summa bilan tasdiqlash",
+                    callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
+                )
+            ])
+        button_rows.append([
+            InlineKeyboardButton("❌ Rad etish", callback_data=f"{APP_TOPUP_NO_PREFIX}{payment_id}")
         ])
+        keyboard = InlineKeyboardMarkup(button_rows)
+
         caption = (
             "🧾 <b>YANGI TO'LOV (ILOVA)</b>\n"
-            f"👤 {drv_name}\n"
+            f"👤 {html.escape(drv_name)}\n"
             f"🆔 <code>{drv_tg}</code>\n"
-            f"📞 {drv_phone}\n"
-            f"💰 {amount_str} so'm\n"
+            f"📞 {html.escape(drv_phone)}\n"
+            f"💰 So'ralgan summa: <b>{amount_str} so'm</b>\n"
             f"🧷 Payment #{payment_id}"
+            f"{mismatch_banner}"
             f"{ai_note}"
         )
         with open(file_path, "rb") as photo:
@@ -1491,3 +1572,74 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
         "receipt_uploaded": True,
         "message": "To'lov skrinshoti yuborildi. Admin tasdiqlashini kuting.",
     })
+
+
+@require_driver
+async def list_driver_payments(request: web.Request) -> web.Response:
+    """GET /api/driver/payments — authenticated driver's own top-up payment history."""
+    driver: Driver = request["driver"]
+    try:
+        limit = int(request.query.get("limit", "50"))
+    except ValueError:
+        limit = 50
+    limit = max(1, min(limit, 100))
+
+    status_filter = (request.query.get("status") or "").strip().lower()
+    allowed_statuses = {"pending", "processing", "approved", "rejected", "cancelled"}
+
+    session = get_session()
+    try:
+        base_q = session.query(Payment).filter(Payment.driver_id == driver.id)
+        if status_filter in allowed_statuses:
+            list_q = base_q.filter(Payment.status == status_filter)
+        else:
+            list_q = base_q
+
+        rows = (
+            list_q.order_by(Payment.created_at.desc(), Payment.id.desc())
+            .limit(limit)
+            .all()
+        )
+
+        # Aggregate summary across all payments of this driver in one query.
+        agg_rows = (
+            session.query(
+                Payment.status,
+                func.count(Payment.id),
+                func.coalesce(func.sum(Payment.amount + func.coalesce(Payment.bonus_amount, 0)), 0),
+            )
+            .filter(Payment.driver_id == driver.id)
+            .group_by(Payment.status)
+            .all()
+        )
+        counts: dict[str, int] = {}
+        total_approved_amount = 0
+        for st, cnt, amt_sum in agg_rows:
+            counts[st or ""] = int(cnt or 0)
+            if st == "approved":
+                total_approved_amount = int(amt_sum or 0)
+
+        payments_out = [
+            {
+                "id": p.id,
+                "amount": int(p.amount or 0),
+                "bonus_amount": int(p.bonus_amount or 0),
+                "provider": p.provider or "manual_app",
+                "status": p.status or "pending",
+                "created_at": iso_utc(p.created_at),
+                "processed_at": iso_utc(p.processed_at),
+            }
+            for p in rows
+        ]
+
+        return web.json_response({
+            "payments": payments_out,
+            "summary": {
+                "total_approved_amount": total_approved_amount,
+                "approved_count": counts.get("approved", 0),
+                "pending_count": counts.get("pending", 0) + counts.get("processing", 0),
+                "rejected_count": counts.get("rejected", 0) + counts.get("cancelled", 0),
+            },
+        })
+    finally:
+        session.close()

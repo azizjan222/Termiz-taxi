@@ -247,6 +247,13 @@ export default {
     quickChatReady: '👋 Tayyorman, chiqyapman',
     quickChatLocation: "📍 Lokatsiya bo'yicha keling",
     quickChatWait: '⏳ 2 daqiqa kuting, chiqyapman',
+    cancelModalTitle: 'Buyurtmani bekor qilish',
+    cancelModalSub: 'Bekor qilish sababini tanlang',
+    cancelConfirmBtn: 'Bekor qilish',
+    cancelReasonDriverAsked: "Haydovchi bekor qilishni so'radi",
+    cancelReasonDriverFar: 'Haydovchi uzoqda yoki kechikmoqda',
+    cancelReasonPlansChanged: "Rejam o'zgardi",
+    cancelReasonFoundAnother: 'Boshqa mashina topdim',
   },
   status: {
     new: 'Yangi',

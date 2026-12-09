@@ -188,7 +188,15 @@ export default function BalanceHistoryScreen() {
           <Icon name="back" size={26} color={colors.primary} />
         </TouchableOpacity>
         <Text style={styles.title}>{t('balanceHistory.title')}</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity
+          onPress={() => router.push('/payment-history')}
+          style={styles.backBtn}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={t('paymentHistory.title')}
+        >
+          <Icon name="card" size={22} color={colors.primary} />
+        </TouchableOpacity>
       </View>
 
       {loading ? (

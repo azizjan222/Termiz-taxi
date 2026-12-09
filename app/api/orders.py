@@ -623,6 +623,36 @@ async def cancel_order(request: web.Request) -> web.Response:
     user: User = request["user"]
     order_id = int(request.match_info["id"])
 
+    from app.services.anti_fraud import PASSENGER_CANCEL_REASON_CODES
+
+    reason_code = ""
+    cancel_reason_text = ""
+    try:
+        if request.can_read_body:
+            body = await request.json()
+            if isinstance(body, dict):
+                raw_code = str(body.get("reason_code") or "").strip().lower()
+                if raw_code in PASSENGER_CANCEL_REASON_CODES:
+                    reason_code = raw_code
+                raw_reason = body.get("reason")
+                if isinstance(raw_reason, str):
+                    cancel_reason_text = " ".join(raw_reason.split())[:140]
+    except Exception:
+        reason_code = ""
+        cancel_reason_text = ""
+
+    default_reason_labels = {
+        "driver_asked_cancel": "Haydovchi bekor qilishni so'radi",
+        "driver_too_far": "Haydovchi uzoqda / kechikmoqda",
+        "plans_changed": "Rejam o'zgardi",
+        "found_another": "Boshqa mashina topdim",
+    }
+    stored_cancel_reason = (
+        cancel_reason_text
+        or default_reason_labels.get(reason_code)
+        or "Yo'lovchi bekor qildi"
+    )[:140]
+
     session = get_session()
     try:
         order = (
@@ -660,7 +690,7 @@ async def cancel_order(request: web.Request) -> web.Response:
                     "status": "cancelled",
                     "cancelled_at": now,
                     "cancelled_by": "passenger",
-                    "cancel_reason": "Yo'lovchi bekor qildi",
+                    "cancel_reason": stored_cancel_reason,
                 },
                 synchronize_session=False,
             )
@@ -671,6 +701,7 @@ async def cancel_order(request: web.Request) -> web.Response:
         session.refresh(order)
 
         from app.services.rewards import (
+            debit_commission,
             effective_commission,
             release_bonus_for_order,
             reverse_discount_reimbursement,
@@ -685,9 +716,57 @@ async def cancel_order(request: web.Request) -> web.Response:
             .first()
             if order.driver_id else None
         )
+        commission_owed = effective_commission(order)
+
+        is_driver_asked = bool(driver and reason_code == "driver_asked_cancel")
+        minutes_since_accept = (
+            (now - order.accepted_at).total_seconds() / 60.0
+            if order.accepted_at
+            else 0.0
+        )
+        is_late_cancel = bool(driver and order.accepted_at and minutes_since_accept >= 15.0)
+
         refunded = False
-        if driver and order.commission_collected:
-            refund_amount = effective_commission(order)
+        offer_refund_buttons = False
+
+        if is_driver_asked and driver:
+            # Anti-fraud: driver asked the passenger to cancel so the driver would avoid
+            # paying commission. Retain any already-collected commission, and if still
+            # inside the deferred 15-min window, debit commission immediately (unless on
+            # active free trial). Admin still gets 1-tap refund buttons in case of error.
+            subscription_active = bool(
+                driver.subscription_until
+                and (
+                    driver.subscription_until > now
+                    or (order.accepted_at and driver.subscription_until > order.accepted_at)
+                )
+            )
+            if not subscription_active:
+                commission_claimed = bool(
+                    session.query(Order)
+                    .filter(Order.id == order.id, Order.commission_charged == False)  # noqa: E712
+                    .update({"commission_charged": True}, synchronize_session=False)
+                )
+                if commission_claimed:
+                    session.refresh(order)
+                    if commission_owed > 0:
+                        charged_now, _debt = debit_commission(
+                            session,
+                            driver,
+                            order,
+                            commission_owed,
+                            note="Passenger reported driver asked to cancel",
+                        )
+                        if charged_now:
+                            order.commission_collected = True
+            offer_refund_buttons = bool(order.commission_collected)
+        elif is_late_cancel and driver and order.commission_collected:
+            # Passenger cancelled 15+ minutes after acceptance — do not auto-refund;
+            # let admin review and decide with 1-tap inline buttons.
+            refunded = False
+            offer_refund_buttons = True
+        elif driver and order.commission_collected:
+            refund_amount = commission_owed
             if refund_amount > 0:
                 driver.balance = (driver.balance or 0) + refund_amount
                 session.add(BalanceTransaction(
@@ -720,6 +799,12 @@ async def cancel_order(request: web.Request) -> web.Response:
         reverse_discount_reimbursement(session, order, driver)
         order.commission_charged = True
 
+        actor_base = f"Yo'lovchi: {user.first_name or user.phone}"
+        actor_label = (
+            f"{actor_base} ({stored_cancel_reason})"[:100]
+            if reason_code or cancel_reason_text
+            else actor_base[:100]
+        )
         session.add(OrderHistory(
             order_id=order.id,
             action="cancelled",
@@ -727,7 +812,7 @@ async def cancel_order(request: web.Request) -> web.Response:
             to_city=order.to_city,
             person_count=order.person_count,
             commission=order.commission,
-            actor=f"Yo'lovchi: {user.first_name or user.phone}",
+            actor=actor_label,
             actor_phone=user.phone,
         ))
 
@@ -767,20 +852,30 @@ async def cancel_order(request: web.Request) -> web.Response:
 
         # Notify the ADMIN about the cancellation via the Telegram bot (whether the order
         # was already accepted by a driver or cancelled while still "new").
-        bot_notify = request.app.get("bot_notify_order_cancel")
-        if bot_notify:
+        try:
+            from app.bot.notifications import notify_admin_order_cancelled
+            await notify_admin_order_cancelled(
+                order.driver_telegram_id,
+                order.id,
+                refunded,
+                cancelled_by="passenger",
+                reason=stored_cancel_reason if (reason_code or cancel_reason_text) else "",
+                offer_refund_buttons=offer_refund_buttons,
+                urgent_fraud=is_driver_asked,
+                bot=request.app.get("bot"),
+            )
+        except Exception:
+            pass
+
+        if order.driver_id:
             try:
-                await bot_notify(order.driver_telegram_id, order.id, refunded)
-            except Exception:
-                pass
-        else:
-            try:
-                from app.bot.notifications import notify_admin_order_cancelled
-                await notify_admin_order_cancelled(
-                    order.driver_telegram_id,
-                    order.id,
-                    refunded,
+                from app.services.anti_fraud import evaluate_and_alert_driver_cancellations
+                await evaluate_and_alert_driver_cancellations(
+                    order.driver_id,
+                    trigger_order_id=order.id,
                     cancelled_by="passenger",
+                    reason=stored_cancel_reason if (reason_code or cancel_reason_text) else "",
+                    reason_code=reason_code,
                     bot=request.app.get("bot"),
                 )
             except Exception:

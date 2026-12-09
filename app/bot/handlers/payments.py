@@ -4,7 +4,9 @@ Note: unlike the old code, approving an in-app payment no longer has to "keep th
 JSON balances in sync" — there is only the DB balance now, so that fragile dual-write is
 gone entirely.
 """
+import html
 import logging
+import re
 from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -129,16 +131,18 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         session.close()
 
     bonus_note = "🎁 BIRINCHI TO'LOV!" if first_bonus else ""
+    safe_first = html.escape(update.effective_user.first_name or "Haydovchi")
     caption = (
         f"🧾 <b>YANGI TO'LOV</b> {bonus_note}\n"
-        f"👤 <a href='tg://user?id={uid}'>{update.effective_user.first_name}</a>\n"
+        f"👤 <a href='tg://user?id={uid}'>{safe_first}</a>\n"
         f"🆔 <code>{uid}</code>\n"
-        f"📞 {store.get_driver_phone(uid) or ''}\n"
-        f"💰 {money(amount)} so'm\n"
+        f"📞 {html.escape(store.get_driver_phone(uid) or '')}\n"
+        f"💰 So'ralgan summa: <b>{money(amount)} so'm</b>\n"
         f"🧷 Payment #{payment_id}"
     )
     buttons = InlineKeyboardMarkup([
-        [InlineKeyboardButton("✅ Tasdiqlash", callback_data=f"topup_ok_{payment_id}")],
+        [InlineKeyboardButton(f"✅ {money(amount)} so'mni tasdiqlash", callback_data=f"topup_ok_{payment_id}")],
+        [InlineKeyboardButton("✏️ Boshqa summa bilan tasdiqlash", callback_data=f"topup_edit_{payment_id}")],
         [InlineKeyboardButton("❌ Rad etish", callback_data=f"topup_no_{payment_id}")],
     ])
     try:
@@ -268,20 +272,42 @@ async def approve_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin approval for IN-APP top-ups (callback apppay_ok_<id> / apppay_no_<id>)."""
+    """Admin approval for IN-APP top-ups.
+
+    Handles:
+      - apppay_ok_<id>: approve requested amount
+      - apppay_amt_<id>_<amount>: approve AI-detected receipt amount in 1 tap
+      - apppay_no_<id>: reject
+    """
     query = update.callback_query
     if not is_admin(update.effective_user.id):
         await query.answer("Faqat admin uchun", show_alert=True)
         return
     await query.answer()
 
-    approve = query.data.startswith("apppay_ok_")
-    try:
-        payment_id = int(query.data.rsplit("_", 1)[1])
-    except (ValueError, IndexError):
+    data = query.data or ""
+    override_amount: int | None = None
+    if data.startswith("apppay_amt_"):
+        parts = data.split("_")
+        if len(parts) != 4:
+            await _safe_caption(query, "⚠️ Noto'g'ri tasdiqlash tugmasi")
+            return
+        try:
+            payment_id = int(parts[2])
+            override_amount = int(parts[3])
+        except ValueError:
+            return
+        approve = True
+    elif data.startswith("apppay_ok_") or data.startswith("apppay_no_"):
+        approve = data.startswith("apppay_ok_")
+        try:
+            payment_id = int(data.rsplit("_", 1)[1])
+        except (ValueError, IndexError):
+            return
+    else:
         return
 
-    from app.api.payments import credit_driver_payment
+    from app.api.payments import _notify_driver_topup_credited, credit_driver_payment
     from app.database import get_session
     from app.models import Payment
     from app.services.push import notify_balance_topup, send_push
@@ -300,9 +326,10 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         if approve:
-            credited = credit_driver_payment(session, payment)
+            requested_amount = int(payment.amount or 0)
+            credited = credit_driver_payment(session, payment, override_amount=override_amount)
             if not credited:
-                await _safe_caption(query, "ℹ️ To'lov boshqa so'rovda qayta ishlangan")
+                await _safe_caption(query, "ℹ️ To'lov boshqa so'rovda qayta ishlangan yoki summa noto'g'ri")
                 return
             amount, bonus, driver = credited
             drv_id = driver.id if driver else None
@@ -312,17 +339,29 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "payment.approve",
                 payment,
                 amount=amount,
+                requested_amount=requested_amount,
                 bonus=bonus,
                 balance_after=driver.balance if driver else None,
             )
             session.commit()
+            if driver is not None:
+                try:
+                    await _notify_driver_topup_credited(driver, amount, bonus)
+                except Exception:
+                    pass
             try:
                 if drv_id:
                     await notify_balance_topup(session, drv_id, amount, bonus)
             except Exception:
                 pass
             extra = f" (+50% bonus: {money(bonus)} so'm)" if bonus else ""
-            await _safe_caption(query, f"✅ Tasdiqlandi (+{money(amount)} so'm{extra})")
+            if override_amount is not None and override_amount != requested_amount:
+                await _safe_caption(
+                    query,
+                    f"✅ Tasdiqlandi (tuzatildi: +{money(amount)} so'm{extra} — avval {money(requested_amount)} so'm so'ralgan)",
+                )
+            else:
+                await _safe_caption(query, f"✅ Tasdiqlandi (+{money(amount)} so'm{extra})")
         else:
             drv_id = payment.driver_id
             claimed = session.query(Payment).filter_by(
@@ -354,6 +393,195 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 pass
             await _safe_caption(query, "❌ Rad etildi")
+    finally:
+        session.close()
+
+
+async def start_edit_payment_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Prompt admin to enter the actual receipt amount for a pending manual payment."""
+    query = update.callback_query
+    if not is_admin(update.effective_user.id):
+        await query.answer("Faqat admin uchun", show_alert=True)
+        return
+
+    data = query.data or ""
+    if data.startswith("apppay_edit_"):
+        provider = "manual_app"
+    elif data.startswith("topup_edit_"):
+        provider = "manual_bot"
+    else:
+        await query.answer("Noto'g'ri tugma", show_alert=True)
+        return
+
+    try:
+        payment_id = int(data.rsplit("_", 1)[1])
+    except (ValueError, IndexError):
+        await query.answer("To'lov topilmadi", show_alert=True)
+        return
+
+    from app.database import get_session
+    from app.models import Driver, Payment
+
+    session = get_session()
+    try:
+        payment = session.query(Payment).filter_by(id=payment_id, provider=provider).first()
+        if not payment:
+            await query.answer("To'lov topilmadi", show_alert=True)
+            return
+        if payment.status != "pending":
+            await query.answer(f"Allaqachon: {payment.status}", show_alert=True)
+            return
+        driver = session.query(Driver).filter_by(id=payment.driver_id).first()
+        driver_name = html.escape((driver.first_name if driver else None) or "Haydovchi")
+        requested_amount = int(payment.amount or 0)
+    finally:
+        session.close()
+
+    await query.answer()
+    context.user_data["admin_state"] = f"edit_payment:{provider}:{payment_id}"
+    if query.message:
+        context.user_data["edit_payment_caption_meta"] = {
+            "chat_id": query.message.chat_id,
+            "message_id": query.message.message_id,
+            "caption": query.message.caption or "",
+        }
+    await query.message.reply_text(
+        f"✏️ <b>Payment #{payment_id}</b> ({driver_name})\n"
+        f"Ilovada so'ralgan summa: <b>{money(requested_amount)} so'm</b>\n\n"
+        "Chekda ko'rsatilgan aniq summani raqamda yuboring (masalan: <code>20000</code>).\n"
+        "Bekor qilish uchun /start bosing.",
+        parse_mode="HTML",
+    )
+
+
+async def handle_admin_edit_payment_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Approve a pending manual payment using the exact receipt amount entered by admin."""
+    if not is_admin(update.effective_user.id):
+        return
+
+    state = str(context.user_data.get("admin_state") or "")
+    parts = state.split(":")
+    if len(parts) != 3 or parts[0] != "edit_payment":
+        context.user_data.pop("admin_state", None)
+        context.user_data.pop("edit_payment_caption_meta", None)
+        return
+
+    provider = parts[1]
+    try:
+        payment_id = int(parts[2])
+    except ValueError:
+        context.user_data.pop("admin_state", None)
+        context.user_data.pop("edit_payment_caption_meta", None)
+        return
+
+    raw_text = (update.message.text or "").strip()
+    cleaned_digits = re.sub(r"[\s,_]", "", raw_text)
+    if not cleaned_digits.isdigit():
+        await update.message.reply_text(
+            "❗ Faqat butun raqam kiriting (masalan: 20000) yoki bekor qilish uchun /start bosing."
+        )
+        return
+
+    new_amount = int(cleaned_digits)
+    if new_amount < config.TOPUP_MIN_AMOUNT or new_amount > config.TOPUP_MAX_AMOUNT:
+        await update.message.reply_text(
+            f"❗ Summa {money(config.TOPUP_MIN_AMOUNT)} dan "
+            f"{money(config.TOPUP_MAX_AMOUNT)} so'mgacha bo'lishi kerak."
+        )
+        return
+
+    from app.api.payments import _notify_driver_topup_credited, credit_driver_payment
+    from app.database import get_session
+    from app.models import Payment
+    from app.services.push import notify_balance_topup
+
+    session = get_session()
+    try:
+        payment = session.query(Payment).filter_by(id=payment_id, provider=provider).first()
+        if not payment:
+            context.user_data.pop("admin_state", None)
+            context.user_data.pop("edit_payment_caption_meta", None)
+            await update.message.reply_text(f"⚠️ To'lov topilmadi (#{payment_id}).")
+            return
+        if payment.status != "pending":
+            context.user_data.pop("admin_state", None)
+            context.user_data.pop("edit_payment_caption_meta", None)
+            await update.message.reply_text(f"ℹ️ Payment #{payment_id} allaqachon: {payment.status}")
+            return
+
+        requested_amount = int(payment.amount or 0)
+        credited = credit_driver_payment(session, payment, override_amount=new_amount)
+        if not credited:
+            context.user_data.pop("admin_state", None)
+            context.user_data.pop("edit_payment_caption_meta", None)
+            await update.message.reply_text("ℹ️ To'lov boshqa so'rovda qayta ishlangan.")
+            return
+
+        amount, bonus, driver = credited
+        drv_id = driver.id if driver else None
+        _audit_payment_admin(
+            session,
+            update,
+            "payment.approve_adjusted",
+            payment,
+            amount=amount,
+            requested_amount=requested_amount,
+            bonus=bonus,
+            balance_after=driver.balance if driver else None,
+        )
+        session.commit()
+
+        # Notify driver over WebSocket + Push + Telegram (best-effort)
+        if driver is not None:
+            try:
+                await _notify_driver_topup_credited(driver, amount, bonus)
+            except Exception:
+                pass
+        if drv_id:
+            try:
+                await notify_balance_topup(session, drv_id, amount, bonus)
+            except Exception:
+                pass
+        if provider == "manual_bot" and driver and driver.telegram_id:
+            total = amount + bonus
+            extra = " (+50% BONUS)" if bonus else ""
+            try:
+                await context.bot.send_message(
+                    driver.telegram_id,
+                    f"✅ Balansingizga {money(total)} so'm tushdi!{extra}",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+
+        # Update original receipt photo caption so the inline buttons are removed
+        caption_meta = context.user_data.pop("edit_payment_caption_meta", None)
+        context.user_data.pop("admin_state", None)
+        extra_str = f" (+50% bonus: {money(bonus)} so'm)" if bonus else ""
+        suffix = (
+            f"✅ Tasdiqlandi (tuzatildi: +{money(amount)} so'm{extra_str} — avval {money(requested_amount)} so'm so'ralgan)"
+            if amount != requested_amount
+            else f"✅ Tasdiqlandi (+{money(amount)} so'm{extra_str})"
+        )
+        if isinstance(caption_meta, dict) and caption_meta.get("chat_id") and caption_meta.get("message_id"):
+            try:
+                old_cap = caption_meta.get("caption") or ""
+                await context.bot.edit_message_caption(
+                    chat_id=caption_meta["chat_id"],
+                    message_id=caption_meta["message_id"],
+                    caption=f"{old_cap}\n\n{suffix}",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+
+        bal_str = money(driver.balance or 0) if driver else "—"
+        await update.message.reply_text(
+            f"✅ <b>Payment #{payment_id} tasdiqlandi!</b>\n"
+            f"💰 Qo'shildi: <b>+{money(amount)} so'm</b>{extra_str}\n"
+            f"📊 Yangi balans: <b>{bal_str} so'm</b>",
+            parse_mode="HTML",
+        )
     finally:
         session.close()
 

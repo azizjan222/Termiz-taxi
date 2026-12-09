@@ -338,6 +338,21 @@ export default function ProfileScreen() {
 
             <TouchableOpacity
               style={styles.menuItem}
+              onPress={() => router.push('/payment-history')}
+              activeOpacity={0.85}
+            >
+              <View style={[styles.menuIcon, { backgroundColor: '#2563EB' }]}>
+                <Icon name="card" size={20} color="#FFFFFF" />
+              </View>
+              <View style={styles.menuText}>
+                <Text style={styles.menuTitle}>{t('paymentHistory.title')}</Text>
+                <Text style={styles.menuSub}>{t('paymentHistory.menuSub')}</Text>
+              </View>
+              <Icon name="chevronRight" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuItem}
               onPress={() => router.push('/balance-history')}
               activeOpacity={0.85}
             >

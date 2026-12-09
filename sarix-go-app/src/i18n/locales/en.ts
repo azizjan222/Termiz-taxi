@@ -239,6 +239,13 @@ export default {
     quickChatReady: "👋 Ready, I'm coming out",
     quickChatLocation: '📍 Come to my pinned location',
     quickChatWait: '⏳ Please wait 2 minutes, coming out',
+    cancelModalTitle: 'Cancel order',
+    cancelModalSub: 'Choose a cancellation reason',
+    cancelConfirmBtn: 'Cancel order',
+    cancelReasonDriverAsked: 'Driver asked me to cancel',
+    cancelReasonDriverFar: 'Driver is too far or delayed',
+    cancelReasonPlansChanged: 'My plans changed',
+    cancelReasonFoundAnother: 'Found another ride',
   },
   status: {
     new: 'New',

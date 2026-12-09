@@ -110,6 +110,13 @@ async def assign_order_to_driver(update: Update, context: ContextTypes.DEFAULT_T
             await context.bot.send_message(
                 driver_tg_id,
                 f"❌ Balans yetarli emas. Kerak: {money(result.price)} so'm")
+        elif result.reason == "cooldown":
+            await context.bot.send_message(
+                driver_tg_id,
+                f"⏸ Oxirgi 24 soatda bir nechta zakasni bekor qilganingiz uchun "
+                f"yangi zakas olish vaqtincha cheklangan.\n"
+                f"⏳ Qolgan vaqt: <b>{int(result.price or 1)} daqiqa</b>.",
+                parse_mode="HTML")
         else:
             await context.bot.send_message(
                 driver_tg_id, "❌ Zakas band yoki bekor qilingan.")
@@ -207,7 +214,11 @@ async def order_action_callback(update: Update, context: ContextTypes.DEFAULT_TY
         await query.answer()
         _stop_timers(context, order_id)
         await _append_status(
-            query, "❌ BEKOR (Pul qaytarildi)" if refunded else "❌ BEKOR QILINDI")
+            query,
+            "❌ BEKOR (Pul qaytarildi)"
+            if refunded
+            else "❌ BEKOR QILINDI (Komissiya qaytarilmadi)",
+        )
         try:
             await context.bot.send_message(
                 order.passenger_telegram_id, "❌ Haydovchi bekor qildi.")
@@ -224,10 +235,22 @@ async def order_action_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 order.id,
                 refunded,
                 cancelled_by="driver",
+                offer_refund_buttons=bool(order.commission_collected and not refunded),
                 bot=context.bot,
             )
         except Exception:
             pass
+        if order.driver_id:
+            try:
+                from app.services.anti_fraud import evaluate_and_alert_driver_cancellations
+                await evaluate_and_alert_driver_cancellations(
+                    order.driver_id,
+                    trigger_order_id=order.id,
+                    cancelled_by="driver",
+                    bot=context.bot,
+                )
+            except Exception:
+                pass
 
     elif action == "passenger_cancel":
         order, refunded = store.cancel_order(
@@ -274,7 +297,71 @@ async def order_action_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 order.id,
                 refunded,
                 cancelled_by="passenger",
+                offer_refund_buttons=bool(order.driver_id and order.commission_collected and not refunded),
                 bot=context.bot,
+            )
+        except Exception:
+            pass
+        if order.driver_id:
+            try:
+                from app.services.anti_fraud import evaluate_and_alert_driver_cancellations
+                await evaluate_and_alert_driver_cancellations(
+                    order.driver_id,
+                    trigger_order_id=order.id,
+                    cancelled_by="passenger",
+                    bot=context.bot,
+                )
+            except Exception:
+                pass
+
+
+async def admin_order_refund_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin-only 1-tap decision on retained commission (ordref_ok_<id> / ordref_no_<id>)."""
+    from app.bot.access import is_admin
+    from app.services.anti_fraud import admin_refund_order_commission
+
+    query = update.callback_query
+    if not update.effective_user or not is_admin(update.effective_user.id):
+        await query.answer("⛔ Faqat admin uchun", show_alert=True)
+        return
+
+    parts = (query.data or "").split("_")
+    if len(parts) != 3 or parts[0] != "ordref" or parts[1] not in {"ok", "no"}:
+        await query.answer("Noto'g'ri tugma", show_alert=True)
+        return
+
+    decision = parts[1]
+    try:
+        order_id = int(parts[2])
+    except ValueError:
+        await query.answer("Buyurtma topilmadi", show_alert=True)
+        return
+
+    if decision == "no":
+        await query.answer("Komissiya qaytarilmaydi")
+        await _append_status(query, "❌ Admin qarori: Komissiya qaytarilmasin")
+        return
+
+    ok, code, refunded_amount, driver_tg_id = admin_refund_order_commission(order_id)
+    if not ok:
+        if code == "already_refunded":
+            await query.answer("Allaqachon qaytarilgan", show_alert=True)
+            await _append_status(query, "ℹ️ Komissiya allaqachon qaytarilgan")
+        else:
+            await query.answer("Komissiyani qaytarib bo'lmadi", show_alert=True)
+        return
+
+    await query.answer(f"✅ {money(refunded_amount)} so'm qaytarildi")
+    await _append_status(
+        query, f"💰 Admin qarori: +{money(refunded_amount)} so'm haydovchiga qaytarildi"
+    )
+    if driver_tg_id:
+        try:
+            await context.bot.send_message(
+                driver_tg_id,
+                f"💰 Zakas #{order_id} bo'yicha <b>{money(refunded_amount)} so'm</b> "
+                "komissiya administrator tomonidan balansingizga qaytarildi.",
+                parse_mode="HTML",
             )
         except Exception:
             pass
@@ -351,6 +438,18 @@ async def accept_app_order_from_bot(update: Update, context: ContextTypes.DEFAUL
                 driver_telegram_id,
                 message,
                 reply_markup=InlineKeyboardMarkup(buttons) if buttons else None,
+            )
+            return
+
+        from app.services.anti_fraud import get_driver_cancel_cooldown_remaining
+        cooldown_min = get_driver_cancel_cooldown_remaining(session, driver.id)
+        if cooldown_min > 0:
+            await context.bot.send_message(
+                driver_telegram_id,
+                f"⏸ Oxirgi 24 soatda bir nechta zakasni bekor qilganingiz uchun "
+                f"yangi zakas olish vaqtincha cheklangan.\n"
+                f"⏳ Qolgan vaqt: <b>{cooldown_min} daqiqa</b>.",
+                parse_mode="HTML",
             )
             return
 

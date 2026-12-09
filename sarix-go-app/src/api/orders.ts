@@ -188,8 +188,17 @@ export async function getOrder(id: number): Promise<Order> {
   return response.data;
 }
 
-export async function cancelOrder(id: number): Promise<{ success: boolean; refunded: boolean }> {
-  const response = await api.post(`/api/orders/${id}/cancel`);
+export type PassengerCancelReasonCode =
+  | 'driver_asked_cancel'
+  | 'driver_too_far'
+  | 'plans_changed'
+  | 'found_another';
+
+export async function cancelOrder(
+  id: number,
+  payload?: { reason?: string; reason_code?: PassengerCancelReasonCode }
+): Promise<{ success: boolean; refunded: boolean }> {
+  const response = await api.post(`/api/orders/${id}/cancel`, payload ?? {});
   return response.data;
 }
 
