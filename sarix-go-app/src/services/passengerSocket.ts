@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { WS_URL, getAuthToken } from '../api/client';
 
 /**
@@ -48,6 +49,8 @@ export function connectPassengerSocket(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let pingTimer: ReturnType<typeof setInterval> | null = null;
   let lastActivity = 0;
+  let lastPingSentAt = 0;
+  let opening = false;
 
   const clearReconnect = () => {
     if (reconnectTimer) {
@@ -66,10 +69,18 @@ export function connectPassengerSocket(
   const startKeepAlive = () => {
     clearPing();
     lastActivity = Date.now();
+    lastPingSentAt = 0;
     pingTimer = setInterval(() => {
-      // No traffic for a while means the socket is probably half-open: force a close so
-      // onclose drives a reconnect.
-      if (Date.now() - lastActivity > ACTIVITY_TIMEOUT_MS) {
+      const now = Date.now();
+      // Only treat the socket as half-open if we actively sent a ping recently and received
+      // no traffic back. When Android pauses JS timers in the background for >35s, a huge
+      // gap since lastActivity just means the timer was suspended, NOT that the TCP socket died.
+      if (
+        lastPingSentAt > lastActivity &&
+        now - lastPingSentAt >= PING_INTERVAL_MS &&
+        now - lastPingSentAt < ACTIVITY_TIMEOUT_MS * 2 &&
+        now - lastActivity > ACTIVITY_TIMEOUT_MS
+      ) {
         try {
           socket?.close();
         } catch {}
@@ -77,6 +88,7 @@ export function connectPassengerSocket(
         return;
       }
       try {
+        lastPingSentAt = now;
         socket?.send('ping');
       } catch {}
     }, PING_INTERVAL_MS);
@@ -91,13 +103,21 @@ export function connectPassengerSocket(
   };
 
   async function open() {
-    if (closed) return;
+    if (closed || opening) return;
+    if (
+      socket &&
+      (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    opening = true;
     // Re-read the token on every attempt: a token refreshed (or cleared by a 401) between
     // attempts must not be carried over from the first connect.
     let token: string | null = null;
     try {
       token = await getAuthToken();
     } catch {}
+    opening = false;
     if (closed) return;
     if (!token) {
       onStatusChange?.(false);
@@ -128,6 +148,12 @@ export function connectPassengerSocket(
         return;
       }
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'heartbeat') {
+        try {
+          socket?.send('ping');
+        } catch {}
+        return;
+      }
       // The server closes with this frame when the token does not verify. Retrying with the
       // same credentials is pointless — the global 401 handler owns signing the user out.
       if (msg.type === 'error') {
@@ -135,6 +161,7 @@ export function connectPassengerSocket(
           closed = true;
           clearReconnect();
           clearPing();
+          appStateSub.remove();
         }
         return;
       }
@@ -159,11 +186,33 @@ export function connectPassengerSocket(
     };
   }
 
+  // When the user brings the app back from background, cancel any 15s backoff wait and
+  // reconnect immediately (or send a quick ping if still OPEN to detect half-open sockets).
+  const appStateSub = AppState.addEventListener('change', (nextState) => {
+    if (closed || nextState !== 'active') return;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      try {
+        lastPingSentAt = Date.now();
+        socket.send('ping');
+      } catch {
+        try {
+          socket.close();
+        } catch {}
+      }
+      return;
+    }
+    if (socket && socket.readyState === WebSocket.CONNECTING) return;
+    clearReconnect();
+    backoffIndex = 0;
+    open();
+  });
+
   open();
 
   return {
     close: () => {
       closed = true;
+      appStateSub.remove();
       clearReconnect();
       clearPing();
       if (socket) {

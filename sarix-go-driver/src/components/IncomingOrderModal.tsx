@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -64,6 +64,17 @@ export const IncomingOrderModal: React.FC<Props> = ({
   const [backdrop] = useState(() => new Animated.Value(0));
   const [countdown] = useState(() => new Animated.Value(1));
   const [secsLeft, setSecsLeft] = useState(COUNTDOWN_SEC);
+  const acceptingRef = useRef(accepting);
+  const countdownAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    acceptingRef.current = accepting;
+    if (accepting) {
+      // Freeze the bar while the network request is in flight so slow networks
+      // never make the driver think the order expired mid-accept.
+      countdownAnimRef.current?.stop();
+    }
+  }, [accepting]);
 
   useEffect(() => {
     if (!visible) return;
@@ -79,32 +90,33 @@ export const IncomingOrderModal: React.FC<Props> = ({
     ]).start();
 
     // Countdown bar (width-driven, JS driver) + auto-dismiss.
-    // Kept in a variable so cleanup can stop it: it used to run on unmounted/hidden
-    // popups, and the next order's `countdown.setValue(1)` + second .start() then fought
-    // the still-running animation on the same Animated.Value, draining the bar almost
-    // instantly so the driver saw a bogus "a few seconds left".
+    // Kept in a ref so accepting=true or cleanup can stop it cleanly.
     const countdownAnim = Animated.timing(countdown, {
       toValue: 0,
       duration: COUNTDOWN_SEC * 1000,
       easing: Easing.linear,
       useNativeDriver: false,
     });
-    countdownAnim.start();
-
-    // The accept button animates itself now — see AcceptButton.
+    countdownAnimRef.current = countdownAnim;
+    if (!acceptingRef.current) {
+      countdownAnim.start();
+    }
 
     // Held so cleanup can cancel it: otherwise the deferred dismiss survived unmount and
     // fired setIncomingOrder(null) on a gone component — and could land mid-accept.
     let dismissTimer: ReturnType<typeof setTimeout> | null = null;
 
     const tick = setInterval(() => {
+      if (acceptingRef.current) return;
       setSecsLeft((s) => {
         if (s <= 1) {
           clearInterval(tick);
           // Defer onDismiss out of the state updater to avoid calling a parent
           // setState from inside this updater (React "Cannot update a component
           // while rendering a different component" warning) — same guard AdBanner uses.
-          dismissTimer = setTimeout(onDismiss, 0);
+          dismissTimer = setTimeout(() => {
+            if (!acceptingRef.current) onDismiss();
+          }, 0);
           return 0;
         }
         return s - 1;
@@ -115,6 +127,9 @@ export const IncomingOrderModal: React.FC<Props> = ({
       clearInterval(tick);
       if (dismissTimer) clearTimeout(dismissTimer);
       countdownAnim.stop();
+      if (countdownAnimRef.current === countdownAnim) {
+        countdownAnimRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, order?.id]);
@@ -136,7 +151,14 @@ export const IncomingOrderModal: React.FC<Props> = ({
   const countdownWidth = countdown.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onDismiss}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onRequestClose={() => {
+        if (!accepting) onDismiss();
+      }}
+    >
       <Animated.View style={[styles.backdrop, { opacity: backdrop }]} />
       <View style={styles.wrap} pointerEvents="box-none">
         <Animated.View style={[styles.sheet, { transform: [{ translateY: slide }] }]}>
@@ -341,7 +363,12 @@ export const IncomingOrderModal: React.FC<Props> = ({
             />
           </View>
 
-          <TouchableOpacity onPress={onDismiss} style={styles.skipBtn} activeOpacity={0.7}>
+          <TouchableOpacity
+            onPress={onDismiss}
+            disabled={accepting}
+            style={[styles.skipBtn, accepting && { opacity: 0.45 }]}
+            activeOpacity={0.7}
+          >
             <Text style={styles.skipBtnText}>{t('incoming.skip')}</Text>
           </TouchableOpacity>
         </Animated.View>

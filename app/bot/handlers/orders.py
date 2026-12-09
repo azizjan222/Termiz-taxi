@@ -273,7 +273,7 @@ async def order_action_callback(update: Update, context: ContextTypes.DEFAULT_TY
             except Exception:
                 pass
         try:
-            from app.services.websocket import ws_manager
+            from app.api.websocket import ws_manager
             if order.driver_telegram_id:
                 await ws_manager.send_to_driver(order.driver_telegram_id, {
                     "type": "order_cancelled",

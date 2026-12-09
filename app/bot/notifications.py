@@ -995,7 +995,7 @@ async def broadcast_bot_order_to_app(bot, order) -> None:
     from app.database import get_session
     from app.models import Driver, Order
     from app.services import notify_i18n as nt
-    from app.services.websocket import ws_manager
+    from app.api.websocket import ws_manager
 
     session = get_session()
     try:

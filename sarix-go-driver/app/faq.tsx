@@ -8,6 +8,9 @@ import { useTranslation } from 'react-i18next';
 
 import { Icon } from '../src/components/Icon';
 import { getSupportInfo, type SupportInfo } from '../src/api/ai';
+import { MIN_BALANCE_FALLBACK } from '../src/api/driver';
+import { formatAmount } from '../src/api/errors';
+import { useDriverStore } from '../src/store/driver';
 import { useThemeStore } from '../src/store/theme';
 import { typography, spacing, radius } from '../src/theme';
 
@@ -20,6 +23,8 @@ const FAQ_INDEXES = Array.from({ length: FAQ_COUNT }, (_, i) => i + 1);
 export default function FaqScreen() {
   const { t } = useTranslation();
   const colors = useThemeStore((s) => s.colors);
+  const minBalance = useDriverStore((s) => s.driver?.min_balance ?? MIN_BALANCE_FALLBACK);
+  const minFormatted = formatAmount(minBalance);
   const [support, setSupport] = useState<SupportInfo | null>(null);
   // FAQ keys are 1-based, so the first entry expanded by default is 1 (not 0).
   const [open, setOpen] = useState<number | null>(1);
@@ -67,7 +72,9 @@ export default function FaqScreen() {
                 />
               </View>
               {expanded && (
-                <Text style={[styles.a, { color: colors.textSecondary }]}>{t(`faq.a${n}`)}</Text>
+                <Text style={[styles.a, { color: colors.textSecondary }]}>
+                  {t(`faq.a${n}`, { min: minFormatted })}
+                </Text>
               )}
             </TouchableOpacity>
           );

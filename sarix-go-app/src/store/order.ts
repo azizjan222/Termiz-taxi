@@ -53,6 +53,9 @@ interface OrderState extends OrderDraft {
   setRoute: (from: string, to: string) => void;
   /** Reverse the trip: pickup becomes destination and vice versa. */
   swapRoute: () => void;
+  /** Monotonic counter bumped whenever the global passenger socket receives an order status event. */
+  orderEventSeq: number;
+  bumpOrderEvent: () => void;
   reset: () => void;
 }
 
@@ -88,6 +91,7 @@ const initialDraft: OrderDraft = {
 
 export const useOrderStore = create<OrderState>((set) => ({
   ...initialDraft,
+  orderEventSeq: 0,
 
   setField: (key, value) => set({ [key]: value } as any),
 
@@ -116,6 +120,8 @@ export const useOrderStore = create<OrderState>((set) => ({
       fromLon: s.toLon,
       toLon: s.fromLon,
     })),
+
+  bumpOrderEvent: () => set((s) => ({ orderEventSeq: s.orderEventSeq + 1 })),
 
   reset: () => set(initialDraft),
 }));

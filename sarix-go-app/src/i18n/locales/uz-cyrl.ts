@@ -103,6 +103,8 @@ export default {
     noRouteTitle: 'Йўналиш танланмаган',
     noRouteBody: 'Қаердан қаерга юборишни танланг.',
     selectRoute: 'Йўналишни танлаш',
+    liveFillingCars: '{{drivers}} онлайн · {{cars}} машина тўлмоқда ({{seats}} жой бўш)',
+    liveDriversReady: '{{drivers}} онлайн ҳайдовчи шу йўналишда тайёр',
   },
   newOrder: {
     personsStep: 'Йўловчи сони',

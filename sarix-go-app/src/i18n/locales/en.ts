@@ -103,6 +103,8 @@ export default {
     noRouteTitle: 'No route selected',
     noRouteBody: 'Choose where to send it from and to.',
     selectRoute: 'Choose route',
+    liveFillingCars: '{{drivers}} online · {{cars}} car(s) filling ({{seats}} seats left)',
+    liveDriversReady: '{{drivers}} online drivers ready on this route',
   },
   newOrder: {
     personsStep: 'Number of passengers',

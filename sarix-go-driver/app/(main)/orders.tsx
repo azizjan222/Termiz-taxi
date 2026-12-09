@@ -382,8 +382,10 @@ export default function OrdersScreen() {
       // sound/vibration for it, so losing a race stays silent.
       setOrders((prev) => prev.filter((o) => o.id !== lastEvent.orderId));
       setIncomingOrder((cur) => (cur && cur.id === lastEvent.orderId ? null : cur));
+    } else if (lastEvent.kind === 'balance_updated') {
+      load(true);
     }
-  }, [lastEvent]);
+  }, [lastEvent, load]);
 
   const toggleOnline = async (val: boolean) => {
     // Two rapid taps used to fire two overlapping requests; if the FIRST one failed, its
@@ -575,6 +577,9 @@ export default function OrdersScreen() {
     const insufficientBalance =
       !onFreeTrial && (driver?.balance || 0) < item.commission;
     const isParcel = item.service_type === 'parcel';
+    const discount = (item.bonus_used ?? 0) + (item.promo_discount ?? 0);
+    const payable = item.payable ?? item.price;
+    const hasDiscount = !isParcel && discount > 0;
     const pickupCoords = derivePickup(item);
     const pickupMeters =
       driverCoords && pickupCoords ? haversineMeters(driverCoords, pickupCoords) : NaN;
@@ -740,8 +745,16 @@ export default function OrdersScreen() {
                 {t('more.peopleCount', { n: item.person_count })}
                 {' · '}
                 <Text style={styles.farePrice}>
-                  {formatPrice(item.price)} {t('more.currency')}
+                  {formatPrice(hasDiscount ? payable : item.price)} {t('more.currency')}
                 </Text>
+                {hasDiscount && (
+                  <>
+                    {' '}
+                    <Text style={styles.fareOriginalStruck}>
+                      {formatPrice(item.price)}
+                    </Text>
+                  </>
+                )}
                 {' · '}
                 <Text style={{ fontWeight: '700', color: colors.text }}>
                   {item.payment_method === 'card' || (item.note || '').toLowerCase().includes('karta')
@@ -751,6 +764,16 @@ export default function OrdersScreen() {
               </Text>
             )}
           </View>
+          {hasDiscount && (
+            <Text style={styles.discountHint}>
+              {t('order.discountNote')}
+            </Text>
+          )}
+          {!isParcel && item.use_bonus && !hasDiscount && (
+            <Text style={styles.discountHint}>
+              {t('order.mayUseBonus')}
+            </Text>
+          )}
           {item.note && (
             <IconText
               name="chat"
@@ -1012,6 +1035,14 @@ export default function OrdersScreen() {
             { label: 'Denov → Termiz', value: { from: 'Denov', to: 'Termiz' } },
             { label: 'Termiz → Uzun', value: { from: 'Termiz', to: 'Uzun' } },
             { label: 'Uzun → Termiz', value: { from: 'Uzun', to: 'Termiz' } },
+            { label: "Termiz → Sho'rchi", value: { from: 'Termiz', to: "Sho'rchi" } },
+            { label: "Sho'rchi → Termiz", value: { from: "Sho'rchi", to: 'Termiz' } },
+            { label: "Termiz → Qumqo'rg'on", value: { from: 'Termiz', to: "Qumqo'rg'on" } },
+            { label: "Qumqo'rg'on → Termiz", value: { from: "Qumqo'rg'on", to: 'Termiz' } },
+            { label: "Termiz → Jarqo'rg'on", value: { from: 'Termiz', to: "Jarqo'rg'on" } },
+            { label: "Jarqo'rg'on → Termiz", value: { from: "Jarqo'rg'on", to: 'Termiz' } },
+            { label: 'Denov → Sariosiyo', value: { from: 'Denov', to: 'Sariosiyo' } },
+            { label: 'Sariosiyo → Denov', value: { from: 'Sariosiyo', to: 'Denov' } },
           ]}
           keyExtractor={(item, idx) => idx.toString()}
           contentContainerStyle={styles.corridorChips}
@@ -1658,5 +1689,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.small,
     color: colors.primary,
     fontWeight: '800',
+  },
+  fareOriginalStruck: {
+    ...typography.small,
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+  },
+  discountHint: {
+    ...typography.small,
+    color: colors.success,
+    marginTop: 2,
   },
 });

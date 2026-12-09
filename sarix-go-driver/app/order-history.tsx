@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator,
 } from 'react-native';
@@ -19,23 +19,59 @@ export default function OrderHistoryScreen() {
   const colors = useThemeStore((s) => s.colors);
   const [filter, setFilter] = useState<Filter>('all');
   const [orders, setOrders] = useState<DriverHistoryOrder[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const reqIdRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
-  const load = useCallback(async (f: Filter) => {
-    setLoading(true);
+  const load = useCallback(async (f: Filter, nextPage = 1, isRefresh = false) => {
+    const reqId = ++reqIdRef.current;
+    if (nextPage === 1 && !isRefresh) setLoading(true);
+    if (nextPage > 1) {
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+    }
     try {
-      const res = await getOrdersHistory(f, 1);
-      setOrders(res.orders);
+      const res = await getOrdersHistory(f, nextPage);
+      if (reqId !== reqIdRef.current) return;
+      const incoming = Array.isArray(res.orders) ? res.orders : [];
+      setOrders((prev) => {
+        if (nextPage === 1) return incoming;
+        const seen = new Set(prev.map((o) => o.id));
+        return [...prev, ...incoming.filter((o) => !seen.has(o.id))];
+      });
+      setPage(res.page || nextPage);
+      setHasMore(Boolean(res.has_more));
+      setFailed(false);
     } catch {
-      setOrders([]);
+      if (reqId !== reqIdRef.current) return;
+      if (nextPage === 1) {
+        setFailed(true);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (reqId === reqIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+        loadingMoreRef.current = false;
+      }
     }
   }, []);
 
-  useEffect(() => { load(filter); }, [filter, load]);
+  useEffect(() => {
+    setPage(1);
+    setHasMore(false);
+    load(filter, 1, false);
+  }, [filter, load]);
+
+  const handleLoadMore = useCallback(() => {
+    if (!hasMore || loading || loadingMoreRef.current || refreshing) return;
+    load(filter, page + 1, false);
+  }, [hasMore, loading, refreshing, filter, page, load]);
 
   const formatPrice = (p: number) => (p || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const formatDate = (iso?: string | null) => {
@@ -131,6 +167,22 @@ export default function OrderHistoryScreen() {
 
       {loading ? (
         <View style={styles.center}><ActivityIndicator size="large" color={colors.primary} /></View>
+      ) : failed && orders.length === 0 ? (
+        <View style={styles.center}>
+          <Icon name="warning" size={48} color={colors.textMuted} />
+          <Text style={[styles.emptyText, { color: colors.textSecondary, marginTop: spacing.sm }]}>
+            {t('history.loadFailed')}
+          </Text>
+          <TouchableOpacity
+            style={[styles.retryBtn, { backgroundColor: colors.primary }]}
+            onPress={() => load(filter, 1, false)}
+            activeOpacity={0.85}
+          >
+            <Text style={[styles.retryText, { color: colors.textOnPrimary }]}>
+              {t('common.retry')}
+            </Text>
+          </TouchableOpacity>
+        </View>
       ) : orders.length === 0 ? (
         <View style={styles.center}>
           <Icon name="inboxEmpty" size={64} color={colors.textMuted} />
@@ -143,8 +195,24 @@ export default function OrderHistoryScreen() {
           keyExtractor={(o) => o.id.toString()}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(filter); }} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                load(filter, 1, true);
+              }}
+              tintColor={colors.primary}
+            />
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.footerLoader}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : null
           }
         />
       )}
@@ -166,10 +234,18 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: spacing.sm },
   tab: { flex: 1, paddingVertical: spacing.sm, borderRadius: radius.md, alignItems: 'center' },
   tabText: { ...typography.caption, fontWeight: '700' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  emptyText: { ...typography.body },
-  emptyHint: { ...typography.caption, marginTop: 4 },
-  list: { padding: spacing.lg },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  emptyText: { ...typography.body, textAlign: 'center' },
+  emptyHint: { ...typography.caption, marginTop: 4, textAlign: 'center' },
+  retryBtn: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.pill,
+  },
+  retryText: { ...typography.bodyBold },
+  list: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  footerLoader: { paddingVertical: spacing.md, alignItems: 'center' },
   card: { borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.sm, borderWidth: 1 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
   route: { ...typography.bodyBold, flex: 1 },

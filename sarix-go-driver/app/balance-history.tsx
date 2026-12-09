@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,7 @@ import {
   type DriverOrder,
 } from '../src/api/driver';
 import { formatAmount } from '../src/api/errors';
+import { useRealtimeStore } from '../src/store/realtime';
 import { useThemeStore } from '../src/store/theme';
 import { typography, spacing, radius, gradients } from '../src/theme';
 import type { ThemeColors } from '../src/theme/colors-themed';
@@ -99,6 +100,20 @@ export default function BalanceHistoryScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const lastEvent = useRealtimeStore((s) => s.lastEvent);
+  const lastSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (lastSeqRef.current === null) {
+      lastSeqRef.current = lastEvent?.seq ?? 0;
+      return;
+    }
+    if (!lastEvent || lastEvent.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = lastEvent.seq;
+    if (lastEvent.kind === 'balance_updated') {
+      load(true);
+    }
+  }, [lastEvent, load]);
 
   // If the backend has not rolled out `transactions` yet, build commission items from orders.
   const allItems: BalanceLedgerItem[] = useMemo(() => {

@@ -4,6 +4,7 @@ import i18n from '../i18n';
 
 import { WS_URL, getAuthToken, notifyUnauthorized } from '../api/client';
 import { type DriverOrder } from '../api/driver';
+import { formatAmount } from '../api/errors';
 import { useRealtimeStore } from '../store/realtime';
 import { useDriverStore } from '../store/driver';
 import {
@@ -250,6 +251,33 @@ function handleMessage(data: any) {
       });
     }
     useRealtimeStore.getState().pushOrderMessage(msg.order_id, msg.message);
+  } else if (msg.type === 'balance_updated' || msg.type === 'topup_credited') {
+    const newBalance = typeof msg.balance === 'number' && Number.isFinite(msg.balance) ? msg.balance : undefined;
+    const addedAmount = typeof msg.amount === 'number' && Number.isFinite(msg.amount) ? msg.amount : 0;
+    const bonusAmount = typeof msg.bonus === 'number' && Number.isFinite(msg.bonus) ? msg.bonus : 0;
+
+    const driverState = useDriverStore.getState();
+    if (newBalance !== undefined && driverState.driver) {
+      driverState.setDriver({ ...driverState.driver, balance: newBalance });
+    }
+    driverState.loadDriver().catch(() => {});
+
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    const totalAdded = addedAmount + bonusAmount;
+    addNotification({
+      title: i18n.t('more.balanceUpdatedTitle'),
+      body: i18n.t('more.balanceUpdatedBody', {
+        amount: formatAmount(totalAdded),
+        balance: formatAmount(newBalance ?? driverState.driver?.balance ?? 0),
+      }),
+      type: 'balance_updated',
+      data: { balance: newBalance, amount: addedAmount, bonus: bonusAmount },
+    });
+    useRealtimeStore.getState().pushBalanceUpdated({
+      balance: newBalance,
+      amount: addedAmount,
+      bonus: bonusAmount,
+    });
   }
 }
 

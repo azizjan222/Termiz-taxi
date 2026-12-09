@@ -155,7 +155,7 @@ export default function ConfirmOrderScreen() {
         has_roof_rack: orderStore.hasRoofRack,
         female_only: orderStore.femaleOnly,
         front_seat: !isParcel && orderStore.frontSeat ? true : undefined,
-        pickup_type: 'door',
+        pickup_type: orderStore.pickupType || 'door',
         landmark: orderStore.landmark.trim() || undefined,
         parcel_recipient_name: isParcel
           ? orderStore.parcelRecipientName.trim() || undefined

@@ -561,7 +561,7 @@ async def cmd_min_version(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     import re
     from datetime import datetime
-    from app.models.database import Setting
+    from app.models import Setting
     from app.services.dynamic_settings import get_driver_min_version, get_passenger_min_version
 
     args = context.args

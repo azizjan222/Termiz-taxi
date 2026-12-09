@@ -107,14 +107,20 @@ export default function SearchingScreen() {
   const [bannerIndex, setBannerIndex] = useState(0);
   const bannerIndexRef = useRef(0);
 
-  // Elapsed timer (counts up mm:ss while waiting for a driver)
+  // Elapsed timer (counts up mm:ss from actual order creation time so navigating
+  // away and returning to this screen preserves the real waiting duration).
+  const mountTimeRef = useRef(Date.now());
+  const orderCreatedAt = orderData?.created_at;
   useEffect(() => {
-    const startedAt = Date.now();
-    const i = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
+    const parsed = orderCreatedAt ? Date.parse(orderCreatedAt) : NaN;
+    const startedAt = Number.isFinite(parsed) ? parsed : mountTimeRef.current;
+    const syncElapsed = () => {
+      setElapsed(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    };
+    syncElapsed();
+    const i = setInterval(syncElapsed, 1000);
     return () => clearInterval(i);
-  }, []);
+  }, [orderCreatedAt]);
 
   const mmss = (s: number) =>
     `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;

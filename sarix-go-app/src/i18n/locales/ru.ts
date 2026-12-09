@@ -103,6 +103,8 @@ export default {
     noRouteTitle: 'Маршрут не выбран',
     noRouteBody: 'Укажите, откуда и куда отправляем.',
     selectRoute: 'Выбрать маршрут',
+    liveFillingCars: '{{drivers}} онлайн · {{cars}} авто набирает ({{seats}} своб. мест)',
+    liveDriversReady: '{{drivers}} водителей онлайн по этому направлению',
   },
   newOrder: {
     personsStep: 'Количество пассажиров',

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -65,6 +65,7 @@ export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
   const resetOrder = useOrderStore((s) => s.reset);
   const setOrderField = useOrderStore((s) => s.setField);
+  const orderEventSeq = useOrderStore((s) => s.orderEventSeq);
   const colors = useThemeStore((s) => s.colors);
   const isDark = useThemeStore((s) => s.isDark);
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -73,6 +74,46 @@ export default function HomeScreen() {
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [recentRoutes, setRecentRoutes] = useState<Order[]>([]);
   const locationPromptedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const lastEventSeqRef = useRef(orderEventSeq);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refreshOrders = useCallback(() => {
+    listMyOrders('all')
+      .then((list) => {
+        if (!mountedRef.current) return;
+        const orders = Array.isArray(list) ? list : [];
+        const ongoing =
+          orders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status)) || null;
+        setActiveOrder(ongoing);
+
+        const seen = new Set<string>();
+        const uniqueRecent: Order[] = [];
+        for (const o of orders) {
+          if (o.service_type === 'parcel') continue;
+          if (!o.from_city || !o.to_city) continue;
+          const key = `${o.from_city.trim().toLowerCase()}->${o.to_city.trim().toLowerCase()}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          uniqueRecent.push(o);
+          if (uniqueRecent.length >= 3) break;
+        }
+        setRecentRoutes(uniqueRecent);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (orderEventSeq === lastEventSeqRef.current) return;
+    lastEventSeqRef.current = orderEventSeq;
+    refreshOrders();
+  }, [orderEventSeq, refreshOrders]);
 
   useFocusEffect(
     useCallback(() => {
@@ -83,28 +124,7 @@ export default function HomeScreen() {
         })
         .catch(() => {});
 
-      listMyOrders('all')
-        .then((list) => {
-          if (!active) return;
-          const orders = Array.isArray(list) ? list : [];
-          const ongoing =
-            orders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status)) || null;
-          setActiveOrder(ongoing);
-
-          const seen = new Set<string>();
-          const uniqueRecent: Order[] = [];
-          for (const o of orders) {
-            if (o.service_type === 'parcel') continue;
-            if (!o.from_city || !o.to_city) continue;
-            const key = `${o.from_city.trim().toLowerCase()}->${o.to_city.trim().toLowerCase()}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            uniqueRecent.push(o);
-            if (uniqueRecent.length >= 3) break;
-          }
-          setRecentRoutes(uniqueRecent);
-        })
-        .catch(() => {});
+      refreshOrders();
 
       // Pre-warm location permission and OS FusedLocationProvider cache on HomeScreen
       // so when a first-time user taps "Taksi chaqirish", the GPS chip is already warm.
@@ -128,7 +148,7 @@ export default function HomeScreen() {
       return () => {
         active = false;
       };
-    }, [])
+    }, [refreshOrders])
   );
 
   const openActiveOrder = (order: Order) => {

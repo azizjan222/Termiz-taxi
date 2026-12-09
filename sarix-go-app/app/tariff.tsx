@@ -246,8 +246,14 @@ export default function TariffScreen() {
             <View style={styles.liveDot} />
             <Text style={styles.liveStatsText}>
               {liveStats.filling_cars > 0
-                ? `${liveStats.online_drivers} online · ${liveStats.filling_cars} mashina to'lmoqda (${liveStats.free_seats_in_filling_cars} joy bo'sh)`
-                : `${liveStats.online_drivers} online haydovchi shu yo'nalishda tayyor`}
+                ? t('tariff.liveFillingCars', {
+                    drivers: liveStats.online_drivers,
+                    cars: liveStats.filling_cars,
+                    seats: liveStats.free_seats_in_filling_cars,
+                  })
+                : t('tariff.liveDriversReady', {
+                    drivers: liveStats.online_drivers,
+                  })}
             </Text>
           </View>
         )}

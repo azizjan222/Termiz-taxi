@@ -105,6 +105,8 @@ export default {
     noRouteTitle: 'Yoʻnalish tanlanmagan',
     noRouteBody: 'Qayerdan qayerga yuborishni tanlang.',
     selectRoute: 'Yoʻnalishni tanlash',
+    liveFillingCars: "{{drivers}} onlayn · {{cars}} mashina to'lmoqda ({{seats}} joy bo'sh)",
+    liveDriversReady: "{{drivers}} onlayn haydovchi shu yo'nalishda tayyor",
   },
   newOrder: {
     personsStep: "Yo'lovchi soni",

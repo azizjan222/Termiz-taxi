@@ -245,6 +245,7 @@ export const uz = {
     title: 'Zakaslar tarixi',
     empty: "Tarix bo'sh",
     emptyHint: 'Yakunlangan zakaslar shu yerda ko\'rinadi',
+    loadFailed: "Tarixni yuklab bo'lmadi. Qayta urinib ko'ring.",
     all: 'Hammasi',
     completed: 'Yakunlangan',
     cancelled: 'Bekor qilingan',
@@ -299,7 +300,7 @@ export const uz = {
     q3: 'Komissiya qancha?',
     a3: 'Bepul davr tugagach, har bir qabul qilingan zakas uchun narxning 10% komissiya balansingizdan olinadi.',
     q4: 'Nega yangi zakaslar kelmayapti?',
-    a4: 'Balansingizda mablag\' yetarli bo\'lmasa (kamida 20 000 so\'m) yangi zakaslar ko\'rsatilmaydi. Balansni to\'ldiring va "Onlayn" rejimini yoqing.',
+    a4: "Balansingizda mablag' yetarli bo'lmasa (kamida {{min}} so'm) yangi zakaslar ko'rsatilmaydi. Balansni to'ldiring va \"Onlayn\" rejimini yoqing.",
     q5: "Balansni qanday to'ldiraman?",
     a5: "Profil → Balansni to'ldirish bo'limidan karta yoki Atmos to'lov tizimi orqali to'ldirasiz. Karta orqali to'lov cheki admin tomonidan tasdiqlanadi.",
     q6: 'Zakasni qabul qilgach nima qilaman?',
@@ -528,6 +529,8 @@ export const uz = {
     unitKm: 'km',
     unitM: 'm',
     reconnecting: 'Ulanish yo\'q — qayta ulanmoqda…',
+    balanceUpdatedTitle: "Balans to'ldirildi",
+    balanceUpdatedBody: "+{{amount}} so'm hisobingizga qo'shildi. Balans: {{balance}} so'm",
     orderNoLongerActive: 'Bu zakas endi faol emas — bekor qilingan yoki boshqa haydovchi oldi.',
     now: 'Hozir',
     address: 'Manzil',
@@ -873,7 +876,7 @@ export const uz = {
       "Maslahat: Faol safar vaqtida joylashuvga ruxsat bering — yo'lovchi sizning yaqinlashayotganingizni xaritada jonli ko'rib turadi.",
     step5Title: '5. Komissiya, bekor qilish va reyting',
     step5Body:
-      "Komissiya zakas qabul qilinganidan 15 daqiqa o'tib balansdan yechiladi. Agar yo'lovchi bilan kelisha olmasangiz, dastlabki 5 daqiqa ichida komissiyasiz bekor qilishingiz mumkin.",
+      "Komissiya zakas qabul qilinganidan 15 daqiqa o'tib (yoki safar yakunlanganda) balansdan yechiladi. Zakasni o'zingiz bekor qilsangiz, komissiya avtomatik qaytarilmaydi — faqat asosli sabab bo'lsa admin tekshirib qaytarishi mumkin.",
     step5Tip:
       "Maslahat: Safar yakunida yo'lovchini baholang va xushmuomala bo'ling — yuqori reyting yo'lovchilar ishonchini oshiradi. Savol tug'ilsa, AI Yordamchi yoki Yordam xizmatiga yozing.",
   },
@@ -1083,6 +1086,7 @@ export const ru = {
   history: {
     title: 'История заказов', empty: 'История пуста',
     emptyHint: 'Завершённые заказы появятся здесь',
+    loadFailed: 'Не удалось загрузить историю. Попробуйте ещё раз.',
     all: 'Все', completed: 'Завершённые', cancelled: 'Отменённые',
     earned: 'Доход',
   },
@@ -1128,7 +1132,7 @@ export const ru = {
     q3: 'Какая комиссия?',
     a3: 'После бесплатного периода за каждый принятый заказ с баланса списывается комиссия 10% от стоимости.',
     q4: 'Почему не приходят новые заказы?',
-    a4: 'Если на балансе недостаточно средств (минимум 20 000 сум), новые заказы не показываются. Пополните баланс и включите режим "Онлайн".',
+    a4: 'Если на балансе недостаточно средств (минимум {{min}} сум), новые заказы не показываются. Пополните баланс и включите режим "Онлайн".',
     q5: 'Как пополнить баланс?',
     a5: 'Профиль → Пополнить баланс: картой или через платёжную систему Atmos. Чек об оплате картой подтверждает администратор.',
     q6: 'Что делать после принятия заказа?',
@@ -1354,6 +1358,8 @@ export const ru = {
     unitKm: 'км',
     unitM: 'м',
     reconnecting: 'Нет связи — переподключение…',
+    balanceUpdatedTitle: 'Баланс пополнен',
+    balanceUpdatedBody: '+{{amount}} сум зачислено на счёт. Баланс: {{balance}} сум',
     orderNoLongerActive: 'Этот заказ больше не активен — отменён или его взял другой водитель.',
     now: 'Сейчас',
     address: 'Адрес',
@@ -1697,7 +1703,7 @@ export const ru = {
       'Совет: разрешите доступ к геолокации во время активной поездки, чтобы пассажир видел ваше приближение на карте в реальном времени.',
     step5Title: '5. Комиссия, отмена и рейтинг',
     step5Body:
-      'Комиссия списывается с баланса через 15 минут после принятия заказа. Если поездка не состоялась, в первые 5 минут заказ можно отменить без комиссии.',
+      'Комиссия списывается с баланса через 15 минут после принятия заказа (или при завершении поездки). При самостоятельной отмене заказа комиссия автоматически не возвращается — в спорных случаях её может вернуть администратор после проверки.',
     step5Tip:
       'Совет: оценивайте пассажира после поездки и будьте вежливы — высокий рейтинг повышает доверие. При вопросах обращайтесь к AI Помощнику или в поддержку.',
   },
@@ -1906,6 +1912,7 @@ export const en = {
   history: {
     title: 'Order history', empty: 'History is empty',
     emptyHint: 'Completed orders will appear here',
+    loadFailed: 'Could not load order history. Please try again.',
     all: 'All', completed: 'Completed', cancelled: 'Cancelled', earned: 'Earned',
   },
   settings: {
@@ -1950,7 +1957,7 @@ export const en = {
     q3: 'How much is the commission?',
     a3: 'After the free period, a 10% commission on the fare is deducted from your balance for every accepted order.',
     q4: 'Why am I not getting new orders?',
-    a4: 'If your balance is too low (below 20 000 so\'m) new orders are not shown. Top up your balance and switch on "Online" mode.',
+    a4: 'If your balance is too low (below {{min}} so\'m) new orders are not shown. Top up your balance and switch on "Online" mode.',
     q5: 'How do I top up my balance?',
     a5: 'Profile → Top up balance: by card or via the Atmos payment system. Card payment receipts are confirmed by an admin.',
     q6: 'What do I do after accepting an order?',
@@ -2175,6 +2182,8 @@ export const en = {
     unitKm: 'km',
     unitM: 'm',
     reconnecting: 'No connection — reconnecting…',
+    balanceUpdatedTitle: 'Balance topped up',
+    balanceUpdatedBody: '+{{amount}} so\'m added to your account. Balance: {{balance}} so\'m',
     orderNoLongerActive: 'This order is no longer active — it was cancelled or another driver took it.',
     now: 'Now',
     address: 'Address',
@@ -2518,7 +2527,7 @@ export const en = {
       'Tip: Allow location access during active trips so the passenger can see you approaching live on the map.',
     step5Title: '5. Commission, Cancellation & Rating',
     step5Body:
-      'Commission is deducted 15 minutes after accepting an order. If you cannot proceed with the ride, you can cancel within the first 5 minutes without paying commission.',
+      'Commission is deducted 15 minutes after accepting an order (or when the trip finishes). Cancelling an order yourself does not automatically refund the commission — in valid disputes, an administrator can review and refund it.',
     step5Tip:
       'Tip: Rate the passenger after each trip and provide great service to maintain a high rating. Use AI Assistant or Support anytime you need help.',
   },
@@ -2727,6 +2736,7 @@ export const uzCyrl = {
   history: {
     title: 'Заказлар тарихи', empty: 'Тарих бўш',
     emptyHint: 'Якунланган заказлар шу ерда кўринади',
+    loadFailed: 'Тарихни юклаб бўлмади. Қайта уриниб кўринг.',
     all: 'Ҳаммаси', completed: 'Якунланган', cancelled: 'Бекор қилинган', earned: 'Даромад',
   },
   settings: {
@@ -2771,7 +2781,7 @@ export const uzCyrl = {
     q3: 'Комиссия қанча?',
     a3: 'Бепул давр тугагач, ҳар бир қабул қилинган закас учун нархнинг 10% комиссия балансингиздан олинади.',
     q4: 'Нега янги закаслар келмаяпти?',
-    a4: 'Балансингизда маблағ етарли бўлмаса (камида 20 000 сўм) янги закаслар кўрсатилмайди. Балансни тўлдиринг ва "Онлайн" режимини ёқинг.',
+    a4: 'Балансингизда маблағ етарли бўлмаса (камида {{min}} сўм) янги закаслар кўрсатилмайди. Балансни тўлдиринг ва "Онлайн" режимини ёқинг.',
     q5: 'Балансни қандай тўлдираман?',
     a5: 'Профил → Балансни тўлдириш бўлимидан карта ёки Atmos тўлов тизими орқали тўлдирасиз. Карта орқали тўлов чеки админ томонидан тасдиқланади.',
     q6: 'Закасни қабул қилгач нима қиламан?',
@@ -2997,6 +3007,8 @@ export const uzCyrl = {
     unitKm: 'км',
     unitM: 'м',
     reconnecting: 'Уланиш йўқ — қайта уланмоқда…',
+    balanceUpdatedTitle: 'Баланс тўлдирилди',
+    balanceUpdatedBody: '+{{amount}} сўм ҳисобингизга қўшилди. Баланс: {{balance}} сўм',
     orderNoLongerActive: 'Бу закас энди фаол эмас — бекор қилинган ёки бошқа ҳайдовчи олди.',
     now: 'Ҳозир',
     address: 'Манзил',
@@ -3340,7 +3352,7 @@ export const uzCyrl = {
       'Маслаҳат: Фаол сафар вақтида жойлашувга рухсат беринг — йўловчи сизнинг яқинлашаётганингизни харитада жонли кўриб туради.',
     step5Title: '5. Комиссия, бекор қилиш ва рейтинг',
     step5Body:
-      'Комиссия закас қабул қилинганидан 15 дақиқа ўтиб балансдан ечилади. Агар йўловчи билан келиша олмасангиз, дастлабки 5 дақиқа ичида комиссиясиз бекор қилишингиз мумкин.',
+      'Комиссия закас қабул қилинганидан 15 дақиқа ўтиб (ёки сафар якунланганда) балансдан ечилади. Закасни ўзингиз бекор қилсангиз, комиссия автоматик қайтарилмайди — фақат асосли сабаб бўлса админ текшириб қайтариши мумкин.',
     step5Tip:
       'Маслаҳат: Сафар якунида йўловчини баҳоланг ва хушмуомала бўлинг — юқори рейтинг йўловчилар ишончини оширади. Савол туғилса, AI Ёрдамчи ёки Ёрдам хизматига ёзинг.',
   },

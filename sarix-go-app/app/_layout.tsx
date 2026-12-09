@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n, { initI18n } from '../src/i18n';
 import { setUnauthorizedHandler } from '../src/api/client';
 import { useAuthStore } from '../src/store/auth';
+import { useOrderStore } from '../src/store/order';
 import { useThemeStore } from '../src/store/theme';
 import { ForceUpdateModal } from '../src/components/ForceUpdateModal';
 import { MaintenanceModal } from '../src/components/MaintenanceModal';
@@ -171,9 +172,20 @@ export default function RootLayout() {
   // even when they are on the Home, History, or Profile tab (not only on /order/[id]).
   useEffect(() => {
     if (!isAuth || !ready || !splashDone || !userId) return;
+    const ORDER_STATUS_EVENTS = new Set([
+      'order_accepted',
+      'order_started',
+      'driver_arrived',
+      'order_completed',
+      'order_cancelled',
+      'order_expired',
+    ]);
     const handle = connectPassengerSocket({
       userId,
       onMessage: (msg) => {
+        if (ORDER_STATUS_EVENTS.has(msg.type)) {
+          useOrderStore.getState().bumpOrderEvent();
+        }
         if (
           msg.type === 'order_message' &&
           msg.order_id &&

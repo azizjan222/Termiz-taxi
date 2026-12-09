@@ -81,6 +81,9 @@ export default function HistoryScreen() {
 
   const renderOrder = ({ item }: { item: Order }) => {
     const isParcel = item.service_type === 'parcel';
+    const discount = (item.bonus_used ?? 0) + (item.promo_discount ?? 0);
+    const payable = item.payable ?? item.price;
+    const hasDiscount = !isParcel && discount > 0;
     return (
       <TouchableOpacity
         style={styles.card}
@@ -112,7 +115,20 @@ export default function HistoryScreen() {
               {t(`status.${item.status}`)}
             </Text>
           </View>
-          <Text style={styles.cardPrice}>{formatPrice(item.price)} {t('common.currency')}</Text>
+          {isParcel ? (
+            <Text style={styles.cardPrice}>{t('order.negotiable')}</Text>
+          ) : (
+            <>
+              <Text style={styles.cardPrice}>
+                {formatPrice(hasDiscount ? payable : item.price)} {t('common.currency')}
+              </Text>
+              {hasDiscount && (
+                <Text style={styles.cardPriceOriginal}>
+                  {formatPrice(item.price)} {t('common.currency')}
+                </Text>
+              )}
+            </>
+          )}
         </View>
 
       </TouchableOpacity>
@@ -255,6 +271,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   cardDate: { ...typography.small, color: colors.textSecondary },
   cardRight: { alignItems: 'flex-end' },
   cardPrice: { ...typography.bodyBold, color: colors.primary, marginTop: 6 },
+  cardPriceOriginal: {
+    ...typography.small,
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+    marginTop: 1,
+  },
   // Spacing only: Icon takes its size and colour from props.
   badge: {
     paddingHorizontal: spacing.sm,

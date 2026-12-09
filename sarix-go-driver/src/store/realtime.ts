@@ -10,10 +10,13 @@ export type RealtimeStatus =
   | 'unauthorized';
 
 export interface RealtimeEvent {
-  kind: 'new_order' | 'order_cancelled' | 'order_taken' | 'order_message';
+  kind: 'new_order' | 'order_cancelled' | 'order_taken' | 'order_message' | 'balance_updated';
   order?: DriverOrder;
   orderId?: number;
   message?: OrderChatMessage;
+  balance?: number;
+  amount?: number;
+  bonus?: number;
   seq: number;
 }
 
@@ -26,6 +29,7 @@ interface RealtimeState {
   /** Another driver accepted the order: drop it silently, with no alarm. */
   pushTaken: (orderId: number) => void;
   pushOrderMessage: (orderId: number, message: OrderChatMessage) => void;
+  pushBalanceUpdated: (payload: { balance?: number; amount?: number; bonus?: number }) => void;
   setStatus: (status: RealtimeStatus) => void;
 }
 
@@ -48,6 +52,17 @@ export const useRealtimeStore = create<RealtimeState>((set) => ({
 
   pushOrderMessage: (orderId, message) =>
     set({ lastEvent: { kind: 'order_message', orderId, message, seq: ++seqCounter } }),
+
+  pushBalanceUpdated: ({ balance, amount, bonus }) =>
+    set({
+      lastEvent: {
+        kind: 'balance_updated',
+        balance,
+        amount,
+        bonus,
+        seq: ++seqCounter,
+      },
+    }),
 
   setStatus: (status) => set({ status }),
 }));
