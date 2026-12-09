@@ -21,42 +21,125 @@ import { Button } from '../src/components/Button';
 import { getOrder, cancelOrder, type Order } from '../src/api/orders';
 import { describeApiError } from '../src/api/errors';
 import { useAuthStore } from '../src/store/auth';
+import { useOrderStore } from '../src/store/order';
 import { connectPassengerSocket } from '../src/services/passengerSocket';
 import { presentLocalNotification } from '../src/services/notifications';
 import { isAppForeground } from '../src/utils/appForeground';
 import { addNotification } from '../src/services/notificationHistory';
+import { formatDepartureTime, resolveDepartureWire } from '../src/utils/departureTime';
 import { useThemeStore } from '../src/store/theme';
 import { typography, spacing, radius } from '../src/theme';
 import type { ThemeColors } from '../src/theme/colors-themed';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
-// Promo / info banners shown while the passenger waits. They auto-rotate
-// (right -> left) every 7s and can also be swiped manually.
+// Promo / info banners shown while the passenger waits. Copy and colors adapt
+// automatically to the current season (winter / spring / summer / autumn).
+type Season = 'winter' | 'spring' | 'summer' | 'autumn';
 type Banner = { icon: IconName; titleKey: string; textKey: string; bg: string; darkBg: string };
-const BANNERS: Banner[] = [
-  {
-    icon: 'taxi',
-    titleKey: 'searching.banner1Title',
-    textKey: 'searching.banner1Text',
-    bg: '#EEF2FF',
-    darkBg: '#1E294B',
-  },
-  {
-    icon: 'sun',
-    titleKey: 'searching.banner2Title',
-    textKey: 'searching.banner2Text',
-    bg: '#E0F2FE',
-    darkBg: '#162C46',
-  },
-  {
-    icon: 'card',
-    titleKey: 'searching.banner3Title',
-    textKey: 'searching.banner3Text',
-    bg: '#ECFDF5',
-    darkBg: '#13322A',
-  },
-];
+
+function getCurrentSeason(date: Date = new Date()): Season {
+  const month = date.getMonth(); // 0 = Jan ... 11 = Dec
+  if (month === 11 || month <= 1) return 'winter';
+  if (month >= 2 && month <= 4) return 'spring';
+  if (month >= 5 && month <= 7) return 'summer';
+  return 'autumn';
+}
+
+const SEASONAL_BANNERS: Record<Season, Banner[]> = {
+  winter: [
+    {
+      icon: 'car',
+      titleKey: 'searching.winter1Title',
+      textKey: 'searching.winter1Text',
+      bg: '#E0F2FE',
+      darkBg: '#162C46',
+    },
+    {
+      icon: 'shield',
+      titleKey: 'searching.winter2Title',
+      textKey: 'searching.winter2Text',
+      bg: '#EEF2FF',
+      darkBg: '#1E294B',
+    },
+    {
+      icon: 'clock',
+      titleKey: 'searching.winter3Title',
+      textKey: 'searching.winter3Text',
+      bg: '#ECFDF5',
+      darkBg: '#13322A',
+    },
+  ],
+  spring: [
+    {
+      icon: 'route',
+      titleKey: 'searching.spring1Title',
+      textKey: 'searching.spring1Text',
+      bg: '#ECFDF5',
+      darkBg: '#13322A',
+    },
+    {
+      icon: 'taxi',
+      titleKey: 'searching.spring2Title',
+      textKey: 'searching.spring2Text',
+      bg: '#EEF2FF',
+      darkBg: '#1E294B',
+    },
+    {
+      icon: 'card',
+      titleKey: 'searching.spring3Title',
+      textKey: 'searching.spring3Text',
+      bg: '#FEF3C7',
+      darkBg: '#3A2A10',
+    },
+  ],
+  summer: [
+    {
+      icon: 'sun',
+      titleKey: 'searching.summer1Title',
+      textKey: 'searching.summer1Text',
+      bg: '#FEF3C7',
+      darkBg: '#3A2A10',
+    },
+    {
+      icon: 'flash',
+      titleKey: 'searching.summer2Title',
+      textKey: 'searching.summer2Text',
+      bg: '#E0F2FE',
+      darkBg: '#162C46',
+    },
+    {
+      icon: 'taxi',
+      titleKey: 'searching.summer3Title',
+      textKey: 'searching.summer3Text',
+      bg: '#ECFDF5',
+      darkBg: '#13322A',
+    },
+  ],
+  autumn: [
+    {
+      icon: 'car',
+      titleKey: 'searching.autumn1Title',
+      textKey: 'searching.autumn1Text',
+      bg: '#FFF7ED',
+      darkBg: '#3B2314',
+    },
+    {
+      icon: 'shield',
+      titleKey: 'searching.autumn2Title',
+      textKey: 'searching.autumn2Text',
+      bg: '#EEF2FF',
+      darkBg: '#1E294B',
+    },
+    {
+      icon: 'card',
+      titleKey: 'searching.autumn3Title',
+      textKey: 'searching.autumn3Text',
+      bg: '#ECFDF5',
+      darkBg: '#13322A',
+    },
+  ],
+};
 
 const AUTO_ROTATE_MS = 7000;
 // Consecutive failed status polls before we tell the passenger we've lost contact.
@@ -69,6 +152,8 @@ export default function SearchingScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const user = useAuthStore((s) => s.user);
+  const orderDraft = useOrderStore();
+  const banners = useMemo(() => SEASONAL_BANNERS[getCurrentSeason()], []);
   const [status, setStatus] = useState<'new' | 'accepted'>('new');
   const [orderData, setOrderData] = useState<Order | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -152,13 +237,13 @@ export default function SearchingScreen() {
   // Auto-rotate banners right -> left every 7s.
   useEffect(() => {
     const id = setInterval(() => {
-      const next = (bannerIndexRef.current + 1) % BANNERS.length;
+      const next = (bannerIndexRef.current + 1) % banners.length;
       bannerIndexRef.current = next;
       setBannerIndex(next);
       bannerRef.current?.scrollTo({ x: next * SCREEN_W, animated: true });
     }, AUTO_ROTATE_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [banners.length]);
 
   const onBannerScrollEnd = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -294,114 +379,227 @@ export default function SearchingScreen() {
 
   const found = status === 'accepted';
 
+  // Full order details: prefer live server `orderData`, fall back to the local draft so
+  // the passenger sees every detail the very instant they tap "Buyurtma berish".
+  const details = useMemo(() => {
+    if (orderData) {
+      const noteText = (orderData.note || '').trim();
+      const isCard =
+        noteText.toLowerCase().includes('karta orqali') ||
+        noteText.toLowerCase().includes('карт') ||
+        noteText.toLowerCase().includes('card');
+      return {
+        fromCity: orderData.from_city,
+        toCity: orderData.to_city,
+        fromAddress: orderData.from_address,
+        toAddress: orderData.to_address,
+        serviceType: orderData.service_type,
+        personCount: orderData.person_count,
+        departureTime: orderData.departure_time,
+        price: orderData.payable ?? orderData.price,
+        paymentMethod: isCard ? 'card' : 'cash',
+        hasRoofRack: Boolean(orderData.has_roof_rack),
+        femaleOnly: Boolean(orderData.female_only),
+        note: noteText,
+      };
+    }
+    if (orderDraft.fromCity && orderDraft.toCity) {
+      return {
+        fromCity: orderDraft.fromCity,
+        toCity: orderDraft.toCity,
+        fromAddress: orderDraft.fromAddress,
+        toAddress: orderDraft.toAddress,
+        serviceType: orderDraft.serviceType,
+        personCount: orderDraft.personCount,
+        departureTime: resolveDepartureWire(
+          orderDraft.departureTime,
+          orderDraft.customDepartureTime
+        ),
+        price: null as number | null,
+        paymentMethod: orderDraft.paymentMethod,
+        hasRoofRack: Boolean(orderDraft.hasRoofRack),
+        femaleOnly: Boolean(orderDraft.femaleOnly),
+        note: (orderDraft.note || '').trim(),
+      };
+    }
+    return null;
+  }, [orderData, orderDraft]);
+
   const scale = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.35] });
   const opacity = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.45, 0] });
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      {/* Status header (compact — does not cover the whole screen) */}
-      <View style={styles.statusCard}>
-        <View style={styles.statusIconWrap}>
-          {!found && (
-            <Animated.View style={[styles.pulse, { transform: [{ scale }], opacity }]} />
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Status header */}
+        <View style={styles.statusCard}>
+          <View style={styles.statusIconWrap}>
+            {!found && (
+              <Animated.View style={[styles.pulse, { transform: [{ scale }], opacity }]} />
+            )}
+            <View style={[styles.statusIcon, found && styles.statusIconFound]}>
+              <Icon
+                name={found ? 'accepted' : 'search'}
+                size={28}
+                color="#FFFFFF"
+              />
+            </View>
+          </View>
+
+          <View style={styles.sentPill}>
+            <IconText
+              name="check"
+              size={13}
+              color={colors.success}
+              textStyle={styles.sentLabel}
+              style={styles.sentLabelRow}
+            >
+              {t('searching.orderSent')}
+            </IconText>
+          </View>
+
+          {found ? (
+            <>
+              <Text style={styles.statusTitle}>{t('searching.statusFound')}</Text>
+              <Text style={styles.statusSub}>{t('searching.statusFoundSub')}</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.statusTitle}>{t('searching.statusSearching')}</Text>
+              <Text style={styles.timer}>{mmss(elapsed)}</Text>
+              <Text style={[styles.statusSub, connectionLost && { color: colors.error }]}>
+                {connectionLost
+                  ? t('searching.connectionLost')
+                  : t('searching.statusSearchingSub')}
+              </Text>
+            </>
           )}
-          <View style={[styles.statusIcon, found && styles.statusIconFound]}>
-            <Icon
-              name={found ? 'accepted' : 'search'}
-              size={30}
-              color="#FFFFFF"
-            />
-          </View>
-        </View>
 
-        <View style={styles.sentPill}>
-          <IconText
-            name="check"
-            size={13}
-            color={colors.success}
-            textStyle={styles.sentLabel}
-            style={styles.sentLabelRow}
-          >
-            {t('searching.orderSent')}
-          </IconText>
-        </View>
-
-        {found ? (
-          <>
-            <Text style={styles.statusTitle}>{t('searching.statusFound')}</Text>
-            <Text style={styles.statusSub}>{t('searching.statusFoundSub')}</Text>
-          </>
-        ) : (
-          <>
-            <Text style={styles.statusTitle}>{t('searching.statusSearching')}</Text>
-            <Text style={styles.timer}>{mmss(elapsed)}</Text>
-            <Text style={[styles.statusSub, connectionLost && { color: colors.error }]}>
-              {connectionLost
-                ? t('searching.connectionLost')
-                : t('searching.statusSearchingSub')}
-            </Text>
-          </>
-        )}
-
-        {/* Live Order Summary Pill Card */}
-        {orderData && (
-          <View style={styles.orderSummaryCard}>
-            <View style={styles.orderSummaryRoute}>
-              <View style={styles.dotGreen} />
-              <Text style={styles.orderSummaryCity} numberOfLines={1}>
-                {orderData.from_city}
-              </Text>
-              <Icon name="arrowRight" size={14} color={colors.textMuted} />
-              <View style={styles.dotPrimary} />
-              <Text style={styles.orderSummaryCity} numberOfLines={1}>
-                {orderData.to_city}
-              </Text>
-            </View>
-            <View style={styles.orderSummaryMeta}>
-              <Text style={styles.orderSummaryMetaText}>
-                {orderData.service_type === 'parcel'
-                  ? t('order.parcel')
-                  : orderData.service_type === 'full_car'
-                  ? t('order.fullCar')
-                  : t('order.personsCount', { count: orderData.person_count })}
-              </Text>
-              <Text style={styles.orderSummaryPrice}>
-                {orderData.service_type === 'parcel'
-                  ? t('order.negotiable')
-                  : `${formatPrice(orderData.payable ?? orderData.price)} ${t('common.currency')}`}
-              </Text>
-            </View>
-          </View>
-        )}
-      </View>
-
-      {/* Swipeable, auto-rotating info banners */}
-      <View style={styles.bannerArea}>
-        <ScrollView
-          ref={bannerRef}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={onBannerScrollEnd}
-          scrollEventThrottle={16}
-        >
-          {BANNERS.map((b, i) => (
-            <View key={i} style={styles.bannerPage}>
-              <View style={[styles.banner, { backgroundColor: isDark ? b.darkBg : b.bg }]}>
-                <Icon name={b.icon} size={36} color={colors.primary} style={styles.bannerEmoji} />
-                <Text style={styles.bannerTitle}>{t(b.titleKey)}</Text>
-                <Text style={styles.bannerText}>{t(b.textKey)}</Text>
+          {/* Full Order Details Card (Buyurtma tafsilotlari) */}
+          {details && (
+            <View style={styles.orderSummaryCard}>
+              <View style={styles.orderSummaryHeader}>
+                <Text style={styles.orderSummaryHeading}>
+                  {t('newOrder.orderDetailsTitle')}
+                </Text>
+                <Text style={styles.orderSummaryPrice}>
+                  {details.serviceType === 'parcel'
+                    ? t('order.negotiable')
+                    : details.price != null
+                    ? `${formatPrice(details.price)} ${t('common.currency')}`
+                    : '…'}
+                </Text>
               </View>
+
+              <View style={styles.orderSummaryRoute}>
+                <View style={styles.dotGreen} />
+                <Text style={styles.orderSummaryCity} numberOfLines={1}>
+                  {details.fromCity}
+                </Text>
+                <Icon name="arrowRight" size={14} color={colors.textMuted} />
+                <View style={styles.dotPrimary} />
+                <Text style={styles.orderSummaryCity} numberOfLines={1}>
+                  {details.toCity}
+                </Text>
+              </View>
+
+              {!!details.fromAddress && details.fromAddress !== details.fromCity && (
+                <Text style={styles.orderSummaryAddress} numberOfLines={1}>
+                  {details.fromAddress}
+                </Text>
+              )}
+
+              <View style={styles.orderSummaryChips}>
+                <View style={styles.orderDetailChip}>
+                  <Icon name="clock" size={13} color={colors.primary} />
+                  <Text style={styles.orderDetailChipText}>
+                    {formatDepartureTime(details.departureTime, t)}
+                  </Text>
+                </View>
+
+                <View style={styles.orderDetailChip}>
+                  <Icon
+                    name={
+                      details.serviceType === 'parcel'
+                        ? 'parcel'
+                        : details.serviceType === 'full_car'
+                        ? 'car'
+                        : 'people'
+                    }
+                    size={13}
+                    color={colors.primary}
+                  />
+                  <Text style={styles.orderDetailChipText}>
+                    {details.serviceType === 'parcel'
+                      ? t('order.parcel')
+                      : details.serviceType === 'full_car'
+                      ? t('order.fullCar')
+                      : t('order.personsCount', { count: details.personCount })}
+                  </Text>
+                </View>
+
+                <View style={styles.orderDetailChip}>
+                  <Icon
+                    name={details.paymentMethod === 'card' ? 'card' : 'cash'}
+                    size={13}
+                    color={colors.primary}
+                  />
+                  <Text style={styles.orderDetailChipText}>
+                    {details.paymentMethod === 'card' ? t('order.card') : t('order.cash')}
+                  </Text>
+                </View>
+              </View>
+
+              {(details.hasRoofRack || details.femaleOnly || !!details.note) && (
+                <View style={styles.orderExtrasWrap}>
+                  {details.hasRoofRack && (
+                    <Text style={styles.orderExtraTag}>🧳 {t('newOrder.roofRack')}</Text>
+                  )}
+                  {details.femaleOnly && (
+                    <Text style={styles.orderExtraTag}>👩 {t('newOrder.femaleInCabin')}</Text>
+                  )}
+                  {!!details.note && (
+                    <Text style={styles.orderNoteText} numberOfLines={2}>
+                      ✍️ {details.note}
+                    </Text>
+                  )}
+                </View>
+              )}
             </View>
-          ))}
-        </ScrollView>
-        {/* Dots */}
-        <View style={styles.dots}>
-          {BANNERS.map((_, i) => (
-            <View key={i} style={[styles.dot, i === bannerIndex && styles.dotActive]} />
-          ))}
+          )}
         </View>
-      </View>
+
+        {/* Swipeable, auto-rotating seasonal info banners */}
+        <View style={styles.bannerArea}>
+          <ScrollView
+            ref={bannerRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={onBannerScrollEnd}
+            scrollEventThrottle={16}
+          >
+            {banners.map((b, i) => (
+              <View key={i} style={styles.bannerPage}>
+                <View style={[styles.banner, { backgroundColor: isDark ? b.darkBg : b.bg }]}>
+                  <Icon name={b.icon} size={34} color={colors.primary} style={styles.bannerEmoji} />
+                  <Text style={styles.bannerTitle}>{t(b.titleKey)}</Text>
+                  <Text style={styles.bannerText}>{t(b.textKey)}</Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+          {/* Dots */}
+          <View style={styles.dots}>
+            {banners.map((_, i) => (
+              <View key={i} style={[styles.dot, i === bannerIndex && styles.dotActive]} />
+            ))}
+          </View>
+        </View>
+      </ScrollView>
 
       <View style={styles.footer}>
         {found ? (
@@ -422,30 +620,31 @@ export default function SearchingScreen() {
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  scrollContent: { flexGrow: 1, justifyContent: 'space-between', paddingBottom: spacing.sm },
   statusCard: {
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.sm,
   },
   statusIconWrap: {
-    width: 88,
-    height: 88,
+    width: 76,
+    height: 76,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   pulse: {
     position: 'absolute',
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: colors.primary,
   },
   statusIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -461,7 +660,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: radius.pill,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   sentLabelRow: { justifyContent: 'center', flex: 0 },
   sentLabel: { ...typography.small, color: colors.success, fontWeight: '700' },
@@ -470,14 +669,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.h2,
     color: colors.primary,
     textAlign: 'center',
-    marginTop: spacing.xs,
+    marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
   statusSub: {
     ...typography.caption,
     color: colors.textSecondary,
     textAlign: 'center',
-    marginTop: spacing.xs,
+    marginTop: 2,
     paddingHorizontal: spacing.md,
   },
   orderSummaryCard: {
@@ -489,6 +688,20 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     borderWidth: 1,
     borderColor: colors.border,
+    gap: 6,
+  },
+  orderSummaryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  orderSummaryHeading: {
+    ...typography.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   orderSummaryRoute: {
     flexDirection: 'row',
@@ -512,25 +725,55 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     color: colors.text,
     flexShrink: 1,
   },
-  orderSummaryMeta: {
+  orderSummaryAddress: {
+    ...typography.small,
+    color: colors.textSecondary,
+  },
+  orderSummaryChips: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
     paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: colors.divider,
   },
-  orderSummaryMetaText: {
+  orderDetailChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  orderDetailChipText: {
+    ...typography.small,
+    color: colors.text,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  orderExtrasWrap: {
+    gap: 3,
+    paddingTop: 2,
+  },
+  orderExtraTag: {
     ...typography.small,
     color: colors.textSecondary,
     fontWeight: '600',
   },
+  orderNoteText: {
+    ...typography.small,
+    color: colors.textSecondary,
+  },
   orderSummaryPrice: {
     ...typography.bodyBold,
     color: colors.primary,
+    fontWeight: '800',
   },
-  bannerArea: { flex: 1, justifyContent: 'center' },
+  bannerArea: { justifyContent: 'center', paddingVertical: spacing.sm },
   bannerPage: {
     width: SCREEN_W,
     paddingHorizontal: spacing.lg,
@@ -538,8 +781,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   banner: {
     borderRadius: radius.lg,
-    padding: spacing.lg,
-    minHeight: 145,
+    padding: spacing.md + 2,
+    minHeight: 132,
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
@@ -550,7 +793,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   dots: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: spacing.md,
+    marginTop: spacing.sm + 2,
     gap: 6,
   },
   dot: {
@@ -560,5 +803,5 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.divider,
   },
   dotActive: { backgroundColor: colors.primary, width: 20 },
-  footer: { padding: spacing.lg },
+  footer: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
 });

@@ -97,8 +97,8 @@ def _clean_tx_ref(raw) -> str | None:
 async def verify_receipt_image(
     file_bytes: bytes,
     file_ext: str,
-    expected_amount: int,
-    expected_card_number: str,
+    expected_amount: int | None = None,
+    expected_card_number: str = "",
 ) -> ReceiptVerification | None:
     """Analyze a payment screenshot with the server-side OpenAI-compatible Vision API.
 
@@ -122,16 +122,23 @@ async def verify_receipt_image(
         '"recipient_card_last4": string_4_digits_or_null, "transaction_ref": string_or_null, '
         '"confidence": number_0_to_1, "reason": "very short Uzbek summary max 100 chars"}.\n'
         "Rules:\n"
-        "- amount must be the transferred amount in UZS (so'm) as an integer (ignore tiyin decimals like .00).\n"
+        "- amount must be the exact transferred amount in UZS (so'm) as an integer (ignore tiyin decimals like .00 and ignore commission/fee lines — read the main transfer amount).\n"
         "- recipient_card_last4 must be the LAST 4 digits of the RECIPIENT (qabul qiluvchi / куда) card ONLY, never the sender card.\n"
         "- status_success is true ONLY if the receipt explicitly shows a completed/successful transfer.\n"
         "- If anything looks edited, blurry, ambiguous, or missing, lower confidence below 0.70."
     )
 
-    user_prompt = (
-        f"Expected transfer: {expected_amount} UZS to recipient card ending in *{expected_last4}. "
-        "Extract the actual values visible in this screenshot."
-    )
+    if expected_last4:
+        user_prompt = (
+            f"Extract the exact transferred amount in UZS (so'm) and the recipient card's last 4 digits "
+            f"visible in this receipt screenshot (expected recipient card ends in *{expected_last4}). "
+            "Read the exact digits shown on the receipt without guessing."
+        )
+    else:
+        user_prompt = (
+            "Extract the exact transferred amount in UZS (so'm) and the recipient card's last 4 digits "
+            "visible in this receipt screenshot. Read the exact digits shown on the receipt without guessing."
+        )
 
     payload = {
         "model": config.AI_MODEL,
@@ -148,7 +155,7 @@ async def verify_receipt_image(
                         "type": "image_url",
                         "image_url": {
                             "url": f"data:{mime};base64,{b64}",
-                            "detail": "low",
+                            "detail": "high",
                         },
                     },
                 ],
@@ -166,7 +173,7 @@ async def verify_receipt_image(
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                timeout=aiohttp.ClientTimeout(total=12),
+                timeout=aiohttp.ClientTimeout(total=18),
             ) as resp:
                 if resp.status >= 400:
                     logger.warning("AI receipt verifier HTTP %s", resp.status)
@@ -227,7 +234,7 @@ def can_auto_approve(
 
 def format_ai_admin_note(
     verification: ReceiptVerification | None,
-    expected_amount: int,
+    expected_amount: int | None,
     expected_card_number: str,
 ) -> str:
     """Format an HTML-escaped summary line for the admin Telegram caption."""
@@ -244,7 +251,7 @@ def format_ai_admin_note(
         issues.append("holat tasdiqlanmagan")
     if verification.detected_amount is None:
         issues.append("summa o'qilmadi")
-    elif verification.detected_amount != expected_amount:
+    elif expected_amount and expected_amount > 0 and verification.detected_amount != expected_amount:
         det_str = f"{verification.detected_amount:,}".replace(",", " ")
         issues.append(f"chekda {det_str} so'm")
     if expected_last4:
@@ -254,7 +261,8 @@ def format_ai_admin_note(
             issues.append(f"karta *{verification.card_last4} (!= *{expected_last4})")
 
     if not issues and verification.confidence >= MIN_AUTO_APPROVE_CONFIDENCE:
-        return f"\n🤖 AI: ✅ <b>Mos keldi</b> (*{expected_last4}, {pct}%)"
+        card_tag = f"*{expected_last4}, " if expected_last4 else ""
+        return f"\n🤖 AI: ✅ <b>Mos keldi</b> ({card_tag}{pct}%)"
 
     detail = html.escape("; ".join(issues) or verification.reason or "qo'lda tekshiring")
     return f"\n🤖 AI: ⚠️ <b>Tekshiring:</b> {detail} ({pct}%)"

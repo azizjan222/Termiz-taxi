@@ -1170,10 +1170,11 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
 
     if not request.content_type or "multipart/form-data" not in request.content_type:
         return web.json_response(
-            {"error": "multipart/form-data kerak (amount + file)"}, status=400
+            {"error": "multipart/form-data kerak (file)"}, status=400
         )
 
     amount = 0
+    amount_provided = False
     file_bytes = b""
     file_ext = ".jpg"
 
@@ -1185,10 +1186,14 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
                 break
             if field.name == "amount":
                 raw = (await field.text()).strip()
-                try:
-                    amount = int(float(raw.replace(" ", "")))
-                except (TypeError, ValueError):
-                    amount = 0
+                if raw:
+                    try:
+                        parsed_amt = int(float(raw.replace(" ", "")))
+                        if parsed_amt > 0:
+                            amount = parsed_amt
+                            amount_provided = True
+                    except (TypeError, ValueError):
+                        amount = 0
             elif field.name == "file":
                 filename = field.filename or "screenshot.jpg"
                 ext = os.path.splitext(filename)[1].lower()
@@ -1211,7 +1216,7 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
         logger.exception(f"topup multipart parse error: {e}")
         return web.json_response({"error": "Faylni o'qishda xatolik"}, status=400)
 
-    if amount < config.TOPUP_MIN_AMOUNT or amount > config.TOPUP_MAX_AMOUNT:
+    if amount_provided and (amount < config.TOPUP_MIN_AMOUNT or amount > config.TOPUP_MAX_AMOUNT):
         return web.json_response(
             {
                 "error": (
@@ -1294,33 +1299,51 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
 
     stored_path = f"private/receipts/{new_filename}"
 
-    # Read active card and optional AI vision pre-check before persisting.
+    # Read active card and automatically extract the receipt amount via AI Vision.
     active_card = get_topup_card_number()
     ai_verification = None
     try:
         ai_verification = await verify_receipt_image(
             file_bytes=file_bytes,
             file_ext=file_ext,
-            expected_amount=amount,
+            expected_amount=amount if amount_provided else None,
             expected_card_number=active_card,
         )
     except Exception:
         logger.warning("AI receipt check failed unexpectedly; falling back to manual review", exc_info=True)
         ai_verification = None
 
+    detected_amt = (
+        ai_verification.detected_amount
+        if (ai_verification and ai_verification.is_receipt and ai_verification.detected_amount)
+        else None
+    )
+    detected_valid = (
+        detected_amt is not None
+        and config.TOPUP_MIN_AMOUNT <= detected_amt <= config.TOPUP_MAX_AMOUNT
+    )
+
+    # In screenshot-only mode (no manual amount typed by driver), adopt the OCR-detected
+    # amount automatically; if OCR could not read it, persist 0 so admin enters it manually.
+    effective_amount = amount if amount_provided else (detected_amt if detected_valid else 0)
+
     ai_auto_enabled = is_ai_topup_auto_approve_enabled()
     ai_auto_max = get_ai_topup_auto_max_amount()
-    ai_eligible = ai_auto_enabled and can_auto_approve(
-        ai_verification,
-        expected_amount=amount,
-        expected_card_number=active_card,
-        max_auto_amount=ai_auto_max,
+    ai_eligible = (
+        effective_amount > 0
+        and ai_auto_enabled
+        and can_auto_approve(
+            ai_verification,
+            expected_amount=effective_amount,
+            expected_card_number=active_card,
+            max_auto_amount=ai_auto_max,
+        )
     )
 
     # Create a pending payment row (and atomically auto-approve only if every guard passes).
     auto_approved = False
     credited_driver = None
-    credited_amount = amount
+    credited_amount = effective_amount
     credited_bonus = 0
     new_balance = driver.balance or 0
 
@@ -1369,7 +1392,7 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             driver_id=driver.id,
             provider="manual_app",
             provider_transaction_id=tx_ref_key if ai_eligible else None,
-            amount=amount,
+            amount=effective_amount,
             status="pending",
             photo_file_id=stored_path,
             receipt_sha256=receipt_sha256,
@@ -1402,8 +1425,12 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
     finally:
         session.close()
 
-    amount_str = f"{amount:,}".replace(",", " ")
-    ai_note = format_ai_admin_note(ai_verification, amount, active_card)
+    amount_str = f"{effective_amount:,}".replace(",", " ")
+    ai_note = format_ai_admin_note(
+        ai_verification,
+        effective_amount if effective_amount > 0 else None,
+        active_card,
+    )
 
     if auto_approved:
         # Notify driver over WebSocket + Push (best-effort).
@@ -1429,7 +1456,8 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
                     f"👤 {html.escape(drv_name)}\n"
                     f"🆔 <code>{drv_tg}</code>\n"
                     f"📞 {html.escape(drv_phone)}\n"
-                    f"💰 +{amount_str} so'm (Balans: {bal_str} so'm)\n"
+                    f"💰 +{amount_str} so'm (<code>{effective_amount}</code>)\n"
+                    f"📊 Yangi balans: {bal_str} so'm\n"
                     f"🧷 Payment #{payment_id}"
                     f"{ai_note}"
                 )
@@ -1446,7 +1474,8 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
         return web.json_response({
             "success": True,
             "payment_id": payment_id,
-            "amount": amount,
+            "amount": effective_amount,
+            "detected_amount": detected_amt if detected_valid else None,
             "status": "approved",
             "auto_approved": True,
             "balance": new_balance,
@@ -1454,9 +1483,8 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             "message": "To'lov cheki tasdiqlandi! Balansingiz avtomatik to'ldirildi.",
         })
 
-    # Manual review path: send the screenshot to the admin via the bot with explicit amount
-    # buttons + edit-amount option so a driver's mistyped amount (e.g. 50 000 vs 20 000 receipt)
-    # is never blindly credited.
+    # Manual review path: send the screenshot to the admin via the bot with the
+    # OCR-detected amount written clearly in numbers + approve/edit/reject buttons.
     bot = request.app.get("bot")
     if bot is None:
         logger.error("topup: bot is not available on app context")
@@ -1475,57 +1503,81 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-        detected_amt = (
-            ai_verification.detected_amount
-            if (ai_verification and ai_verification.is_receipt and ai_verification.detected_amount)
-            else None
-        )
-        has_amount_mismatch = (
-            detected_amt is not None
-            and detected_amt != amount
-            and config.TOPUP_MIN_AMOUNT <= detected_amt <= config.TOPUP_MAX_AMOUNT
-        )
-
         button_rows = []
         mismatch_banner = ""
-        if has_amount_mismatch:
-            det_str = f"{detected_amt:,}".replace(",", " ")
-            mismatch_banner = (
-                f"\n⚠️ <b>DIQQAT! SUMMA MOS EMAS:</b>\n"
-                f"Ilovada kiritilgan: <b>{amount_str} so'm</b>\n"
-                f"Chekda aniqlangan: <b>{det_str} so'm</b>"
-            )
-            button_rows.append([
-                InlineKeyboardButton(
-                    f"✅ Chekdagi {det_str} so'mni tasdiqlash",
-                    callback_data=f"{APP_TOPUP_AMT_PREFIX}{payment_id}_{detected_amt}",
+
+        if not amount_provided:
+            if detected_valid and effective_amount > 0:
+                amount_line = (
+                    f"💰 Chekdan aniqlangan summa: <b>{amount_str} so'm</b> "
+                    f"(<code>{effective_amount}</code>)\n"
                 )
-            ])
-            button_rows.append([
-                InlineKeyboardButton(
-                    "✏️ Boshqa summa bilan tasdiqlash",
-                    callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
-                )
-            ])
-            button_rows.append([
-                InlineKeyboardButton(
-                    f"⚠️ So'ralgan {amount_str} so'mni tasdiqlash",
-                    callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
-                )
-            ])
+                button_rows.append([
+                    InlineKeyboardButton(
+                        f"✅ {amount_str} so'mni tasdiqlash",
+                        callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
+                    )
+                ])
+                button_rows.append([
+                    InlineKeyboardButton(
+                        "✏️ Boshqa summa bilan tasdiqlash",
+                        callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
+                    )
+                ])
+            else:
+                amount_line = "💰 Chek summasi: <i>avtomatik aniqlanmadi — qo'lda kiriting</i>\n"
+                button_rows.append([
+                    InlineKeyboardButton(
+                        "✏️ Summani kiritib tasdiqlash",
+                        callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
+                    )
+                ])
         else:
-            button_rows.append([
-                InlineKeyboardButton(
-                    f"✅ {amount_str} so'mni tasdiqlash",
-                    callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
+            has_amount_mismatch = (
+                detected_valid
+                and detected_amt is not None
+                and detected_amt != effective_amount
+            )
+            amount_line = f"💰 So'ralgan summa: <b>{amount_str} so'm</b>\n"
+            if has_amount_mismatch and detected_amt is not None:
+                det_str = f"{detected_amt:,}".replace(",", " ")
+                mismatch_banner = (
+                    f"\n⚠️ <b>DIQQAT! SUMMA MOS EMAS:</b>\n"
+                    f"Ilovada kiritilgan: <b>{amount_str} so'm</b>\n"
+                    f"Chekda aniqlangan: <b>{det_str} so'm</b> (<code>{detected_amt}</code>)"
                 )
-            ])
-            button_rows.append([
-                InlineKeyboardButton(
-                    "✏️ Boshqa summa bilan tasdiqlash",
-                    callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
-                )
-            ])
+                button_rows.append([
+                    InlineKeyboardButton(
+                        f"✅ Chekdagi {det_str} so'mni tasdiqlash",
+                        callback_data=f"{APP_TOPUP_AMT_PREFIX}{payment_id}_{detected_amt}",
+                    )
+                ])
+                button_rows.append([
+                    InlineKeyboardButton(
+                        "✏️ Boshqa summa bilan tasdiqlash",
+                        callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
+                    )
+                ])
+                button_rows.append([
+                    InlineKeyboardButton(
+                        f"⚠️ So'ralgan {amount_str} so'mni tasdiqlash",
+                        callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
+                    )
+                ])
+            else:
+                button_rows.append([
+                    InlineKeyboardButton(
+                        f"✅ {amount_str} so'mni tasdiqlash",
+                        callback_data=f"{APP_TOPUP_OK_PREFIX}{payment_id}",
+                    )
+                ])
+                button_rows.append([
+                    InlineKeyboardButton(
+                        "✏️ Boshqa summa bilan tasdiqlash",
+                        callback_data=f"{APP_TOPUP_EDIT_PREFIX}{payment_id}",
+                    )
+                ])
+
         button_rows.append([
             InlineKeyboardButton("❌ Rad etish", callback_data=f"{APP_TOPUP_NO_PREFIX}{payment_id}")
         ])
@@ -1536,7 +1588,7 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             f"👤 {html.escape(drv_name)}\n"
             f"🆔 <code>{drv_tg}</code>\n"
             f"📞 {html.escape(drv_phone)}\n"
-            f"💰 So'ralgan summa: <b>{amount_str} so'm</b>\n"
+            f"{amount_line}"
             f"🧷 Payment #{payment_id}"
             f"{mismatch_banner}"
             f"{ai_note}"
@@ -1566,11 +1618,16 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
     return web.json_response({
         "success": True,
         "payment_id": payment_id,
-        "amount": amount,
+        "amount": effective_amount,
+        "detected_amount": detected_amt if detected_valid else None,
         "status": "pending",
         "auto_approved": False,
         "receipt_uploaded": True,
-        "message": "To'lov skrinshoti yuborildi. Admin tasdiqlashini kuting.",
+        "message": (
+            f"To'lov cheki ({amount_str} so'm) adminga yuborildi. Tasdiqlangach balansingiz to'ldiriladi."
+            if effective_amount > 0
+            else "To'lov skrinshoti yuborildi. Admin tekshirib balansingizni to'ldiradi."
+        ),
     })
 
 

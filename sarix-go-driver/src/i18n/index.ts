@@ -523,6 +523,10 @@ export const uz = {
       "Yuklangan chekda aynan {{amount}} so'm ko'rsatilganligini tekshiring. Agar boshqa summa o'tkazgan bo'lsangiz, avval summani to'g'rilang.",
     changeAmountBtn: "Summani o'zgartirish",
     confirmSendAmountBtn: "Ha, {{amount}} so'm yuborish",
+    autoDetectHint: "Kartaga o'tkazib faqat chek skrinshotini yuklang — chekdagi summa avtomatik aniqlanib adminga yuboriladi.",
+    sendReceipt: 'Chekni yuborish',
+    sentDetectedBody: "Chek adminga yuborildi (aniqlangan summa: {{amount}} so'm). Tasdiqlangach balansingiz to'ldiriladi.",
+    sentPendingBody: "Chek adminga yuborildi. Admin tekshirib balansingizni to'ldiradi.",
   },
   more: {
     currency: "so'm",
@@ -675,6 +679,14 @@ export const uz = {
     totalLabel: 'Jami: {{amount}}',
     empty: "Hozircha to'lovlar tarixi bo'sh",
     loadFailed: "To'lovlar tarixini yuklab bo'lmadi",
+    amountPending: 'Tekshirilmoqda',
+  },
+  walletHub: {
+    title: "Balans va to'lovlar",
+    menuSub: "To'ldirish · To'lovlar tarixi · Balans tarixi",
+    tabTopUp: "To'ldirish",
+    tabPayments: "To'lovlar",
+    tabLedger: 'Balans tarixi',
   },
   departure: {
     now: 'Hozir',
@@ -1351,6 +1363,10 @@ export const ru = {
       'Убедитесь, что в загруженном чеке указано ровно {{amount}} сум. Если вы перевели другую сумму, сначала измените сумму.',
     changeAmountBtn: 'Изменить сумму',
     confirmSendAmountBtn: 'Да, отправить {{amount}} сум',
+    autoDetectHint: 'Переведите на карту и загрузите только скриншот чека — сумма определится автоматически и отправится админу.',
+    sendReceipt: 'Отправить чек',
+    sentDetectedBody: 'Чек отправлен админу (распознанная сумма: {{amount}} сум). После подтверждения баланс пополнится.',
+    sentPendingBody: 'Чек отправлен админу. После проверки ваш баланс будет пополнен.',
   },
   more: {
     currency: 'сум',
@@ -1503,6 +1519,14 @@ export const ru = {
     totalLabel: 'Итого: {{amount}}',
     empty: 'История платежей пока пуста',
     loadFailed: 'Не удалось загрузить историю платежей',
+    amountPending: 'На проверке',
+  },
+  walletHub: {
+    title: 'Баланс и платежи',
+    menuSub: 'Пополнение · История платежей · История баланса',
+    tabTopUp: 'Пополнить',
+    tabPayments: 'Платежи',
+    tabLedger: 'Баланс',
   },
   departure: {
     now: 'Сейчас',
@@ -2174,6 +2198,10 @@ export const en = {
       'Please verify that the uploaded receipt shows exactly {{amount}} UZS. If you transferred a different amount, change it first.',
     changeAmountBtn: 'Change amount',
     confirmSendAmountBtn: 'Yes, send {{amount}} UZS',
+    autoDetectHint: 'Transfer to the card and upload only the receipt screenshot — the amount is detected automatically and sent to admin.',
+    sendReceipt: 'Send receipt',
+    sentDetectedBody: 'Receipt sent to admin (detected amount: {{amount}} UZS). Your balance will update once approved.',
+    sentPendingBody: 'Receipt sent to admin. Your balance will be credited after review.',
   },
   more: {
     currency: 'UZS',
@@ -2326,6 +2354,14 @@ export const en = {
     totalLabel: 'Total: {{amount}}',
     empty: 'No payment history yet',
     loadFailed: 'Could not load payment history',
+    amountPending: 'Under review',
+  },
+  walletHub: {
+    title: 'Balance & payments',
+    menuSub: 'Top up · Payment history · Balance history',
+    tabTopUp: 'Top up',
+    tabPayments: 'Payments',
+    tabLedger: 'Ledger',
   },
   departure: {
     now: 'Now',
@@ -2998,6 +3034,10 @@ export const uzCyrl = {
       'Юкланган чекда айнан {{amount}} сўм кўрсатилганлигини текширинг. Агар бошқа сумма ўтказган бўлсангиз, аввал суммани тўғриланг.',
     changeAmountBtn: 'Суммани ўзгартириш',
     confirmSendAmountBtn: 'Ҳа, {{amount}} сўм юбориш',
+    autoDetectHint: 'Картага ўтказиб фақат чек скриншотини юкланг — чекдаги сумма автоматик аниқланиб админга юборилади.',
+    sendReceipt: 'Чекни юбориш',
+    sentDetectedBody: 'Чек админга юборилди (аниқланган сумма: {{amount}} сўм). Тасдиқлангач балансингиз тўлдирилади.',
+    sentPendingBody: 'Чек админга юборилди. Админ текшириб балансингизни тўлдиради.',
   },
   more: {
     currency: 'сўм',
@@ -3150,6 +3190,14 @@ export const uzCyrl = {
     totalLabel: 'Жами: {{amount}}',
     empty: 'Ҳозирча тўловлар тарихи бўш',
     loadFailed: 'Тўловлар тарихини юклаб бўлмади',
+    amountPending: 'Текширилмоқда',
+  },
+  walletHub: {
+    title: 'Баланс ва тўловлар',
+    menuSub: 'Тўлдириш · Тўловлар тарихи · Баланс тарихи',
+    tabTopUp: 'Тўлдириш',
+    tabPayments: 'Тўловлар',
+    tabLedger: 'Баланс тарихи',
   },
   departure: {
     now: 'Ҳозир',

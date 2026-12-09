@@ -327,6 +327,11 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if approve:
             requested_amount = int(payment.amount or 0)
+            if override_amount is None and requested_amount <= 0:
+                await query.message.reply_text(
+                    "⚠️ Chek summasi aniqlanmagan. Avval «✏️ Summani kiritib tasdiqlash» tugmasini bosing."
+                )
+                return
             credited = credit_driver_payment(session, payment, override_amount=override_amount)
             if not credited:
                 await _safe_caption(query, "ℹ️ To'lov boshqa so'rovda qayta ishlangan yoki summa noto'g'ri")
@@ -445,9 +450,14 @@ async def start_edit_payment_amount(update: Update, context: ContextTypes.DEFAUL
             "message_id": query.message.message_id,
             "caption": query.message.caption or "",
         }
+    amount_hint = (
+        f"Aniqlangan summa: <b>{money(requested_amount)} so'm</b>\n\n"
+        if requested_amount > 0
+        else "Chek summasi avtomatik aniqlanmadi.\n\n"
+    )
     await query.message.reply_text(
         f"✏️ <b>Payment #{payment_id}</b> ({driver_name})\n"
-        f"Ilovada so'ralgan summa: <b>{money(requested_amount)} so'm</b>\n\n"
+        f"{amount_hint}"
         "Chekda ko'rsatilgan aniq summani raqamda yuboring (masalan: <code>20000</code>).\n"
         "Bekor qilish uchun /start bosing.",
         parse_mode="HTML",
@@ -559,8 +569,8 @@ async def handle_admin_edit_payment_amount(update: Update, context: ContextTypes
         context.user_data.pop("admin_state", None)
         extra_str = f" (+50% bonus: {money(bonus)} so'm)" if bonus else ""
         suffix = (
-            f"✅ Tasdiqlandi (tuzatildi: +{money(amount)} so'm{extra_str} — avval {money(requested_amount)} so'm so'ralgan)"
-            if amount != requested_amount
+            f"✅ Tasdiqlandi (tuzatildi: +{money(amount)} so'm{extra_str} — avval {money(requested_amount)} so'm)"
+            if requested_amount > 0 and amount != requested_amount
             else f"✅ Tasdiqlandi (+{money(amount)} so'm{extra_str})"
         )
         if isinstance(caption_meta, dict) and caption_meta.get("chat_id") and caption_meta.get("message_id"):

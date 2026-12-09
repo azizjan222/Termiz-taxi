@@ -72,6 +72,11 @@ export default function NewOrderScreen() {
   const [quoteFailed, setQuoteFailed] = useState(false);
   const [quoteReloadKey, setQuoteReloadKey] = useState(0);
   const [submitting, setSubmitting] = useState<number | 'find' | null>(null);
+  // Explicit user selection flags: departure time and passenger count must NOT be
+  // auto-selected on open; they only activate after the passenger taps them.
+  const [timePicked, setTimePicked] = useState(false);
+  const [personsPicked, setPersonsPicked] = useState(false);
+  const [missingHint, setMissingHint] = useState<'time' | 'persons' | 'both' | null>(null);
   // Synchronous double-submit guard. `submitting` is state, so the `disabled` prop below
   // only takes effect after a React commit — a fast second tap lands before that and,
   // with a 20s axios timeout, both taps get through and create TWO orders. The server
@@ -103,6 +108,7 @@ export default function NewOrderScreen() {
   const persons = orderStore.personCount;
   // "Bo'sh mashina" (full car): books the whole car, priced as 4 people.
   const isFullCar = orderStore.serviceType === 'full_car';
+  const selectedFullCar = personsPicked && isFullCar;
 
   const formatPrice = (p: number | null | undefined) =>
     (typeof p === 'number' && Number.isFinite(p) ? p : 0)
@@ -151,14 +157,16 @@ export default function NewOrderScreen() {
     };
   }, []);
 
-  // Price for the current route + passenger count (or full car = 4 people)
+  // Price for the current route + passenger count (or full car = 4 people).
+  // Runs even before personsPicked so routeUnavailable (404) is detected immediately,
+  // while the displayed price stays hidden until the passenger chooses passenger count.
   useEffect(() => {
     let active = true;
     if (!from || !to) return;
     setRouteUnavailable(false);
     setQuoteFailed(false);
-    const quoteType = isFullCar ? 'full_car' : 'taxi';
-    const quotePersons = isFullCar ? 4 : persons;
+    const quoteType = selectedFullCar ? 'full_car' : 'taxi';
+    const quotePersons = selectedFullCar ? 4 : personsPicked ? persons : 1;
     getPriceQuote(from, to, quoteType, quotePersons)
       .then((q) => {
         if (!active) return;
@@ -180,7 +188,7 @@ export default function NewOrderScreen() {
     return () => {
       active = false;
     };
-  }, [from, to, persons, isFullCar, quoteReloadKey]);
+  }, [from, to, persons, personsPicked, selectedFullCar, quoteReloadKey]);
 
   // Live driver / free-seat availability on this route (silent on failure).
   useEffect(() => {
@@ -206,12 +214,22 @@ export default function NewOrderScreen() {
 
   // setPersonCount, not setField: it keeps maleCount + femaleCount === personCount, which
   // is what actually goes to the driver.
+  const selectDepartureTime = (code: (typeof DEPARTURE_CODES)[number]) => {
+    setTimePicked(true);
+    setMissingHint((prev) => (prev === 'time' ? null : prev === 'both' ? 'persons' : prev));
+    orderStore.setField('departureTime', code);
+  };
+
   const selectPersons = (n: number) => {
+    setPersonsPicked(true);
+    setMissingHint((prev) => (prev === 'persons' ? null : prev === 'both' ? 'time' : prev));
     orderStore.setPersonCount(n);
     orderStore.setField('serviceType', 'taxi');
   };
 
   const toggleFullCar = (on: boolean) => {
+    setPersonsPicked(true);
+    setMissingHint((prev) => (prev === 'persons' ? null : prev === 'both' ? 'time' : prev));
     orderStore.setField('serviceType', on ? 'full_car' : 'taxi');
     orderStore.setPersonCount(on ? 4 : 1);
   };
@@ -229,16 +247,44 @@ export default function NewOrderScreen() {
   const paymentLabel =
     orderStore.paymentMethod === 'card' ? t('order.card') : t('order.cash');
 
-  const tripSummary = [
-    t('order.personsCount', { count: isFullCar ? 4 : persons }),
-    t(departureKey(orderStore.departureTime)),
-    paymentLabel,
-  ].join(' · ');
+  const departureSummaryLabel = timePicked
+    ? t(departureKey(orderStore.departureTime))
+    : t('newOrder.notSelected');
+
+  const personsSummaryLabel = personsPicked
+    ? selectedFullCar
+      ? t('tariff.fullCar')
+      : t('order.personsCount', { count: persons })
+    : t('newOrder.notSelected');
+
+  const activeExtraLabels = useMemo(() => {
+    const items: string[] = [];
+    if (orderStore.hasRoofRack) items.push(`🧳 ${t('newOrder.roofRack')}`);
+    if (orderStore.femaleOnly) items.push(`👩 ${t('newOrder.femaleInCabin')}`);
+    if (otherName.trim() || otherPhone.trim()) items.push(t('newOrder.forSomeoneElse'));
+    if (orderStore.note.trim()) items.push(`✍️ ${orderStore.note.trim()}`);
+    return items;
+  }, [orderStore.hasRoofRack, orderStore.femaleOnly, orderStore.note, otherName, otherPhone, t]);
 
   const submit = async (targetDriverId?: number) => {
     if (!from || !to) return;
     if (routeUnavailable) {
       Alert.alert(t('common.attention'), t('newOrder.routeUnavailable'));
+      return;
+    }
+    if (!timePicked && !personsPicked) {
+      setMissingHint('both');
+      Alert.alert(t('common.attention'), t('newOrder.selectTimeAndPersons'));
+      return;
+    }
+    if (!timePicked) {
+      setMissingHint('time');
+      Alert.alert(t('common.attention'), t('newOrder.selectTimePrompt'));
+      return;
+    }
+    if (!personsPicked) {
+      setMissingHint('persons');
+      Alert.alert(t('common.attention'), t('newOrder.selectPersonsPrompt'));
       return;
     }
     if (submitInFlightRef.current) return;
@@ -260,7 +306,7 @@ export default function NewOrderScreen() {
         }
       }
       const result = await createOrder({
-        service_type: isFullCar ? 'full_car' : 'taxi',
+        service_type: selectedFullCar ? 'full_car' : 'taxi',
         from_city: from,
         to_city: to,
         from_address: orderStore.fromAddress,
@@ -269,7 +315,7 @@ export default function NewOrderScreen() {
         from_lon: orderStore.fromLon || undefined,
         to_lat: orderStore.toLat || undefined,
         to_lon: orderStore.toLon || undefined,
-        person_count: isFullCar ? 4 : persons,
+        person_count: selectedFullCar ? 4 : persons,
         male_count: orderStore.maleCount,
         female_count: orderStore.femaleCount,
         // Canonical wire value, not the localized label the passenger saw.
@@ -312,12 +358,8 @@ export default function NewOrderScreen() {
     }
   };
 
-  /** One line under "Narxi": the trip shape, or why there is no price. */
-  const footerNote = routeUnavailable
-    ? t('newOrder.routeUnavailable')
-    : quoteFailed
-    ? t('errors.networkError')
-    : tripSummary;
+  const timeMissing = missingHint === 'time' || missingHint === 'both';
+  const personsMissing = missingHint === 'persons' || missingHint === 'both';
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -396,10 +438,12 @@ export default function NewOrderScreen() {
             </View>
           )}
 
-        {/* Ketish vaqti — one scrollable row, so five presets never wrap into a grid */}
+        {/* Ketish vaqti — one scrollable row, only highlighted after the user taps */}
         <View style={styles.sectionHead}>
-          <Icon name="clock" size={16} color={colors.textMuted} />
-          <Text style={styles.sectionLabel}>{t('order.departureTime')}</Text>
+          <Icon name="clock" size={16} color={timeMissing ? colors.error : colors.textMuted} />
+          <Text style={[styles.sectionLabel, timeMissing && styles.sectionLabelMissing]}>
+            {t('order.departureTime')}
+          </Text>
         </View>
         <ScrollView
           horizontal
@@ -407,12 +451,16 @@ export default function NewOrderScreen() {
           contentContainerStyle={styles.timeRow}
         >
           {DEPARTURE_CODES.map((code) => {
-            const selected = orderStore.departureTime === code;
+            const selected = timePicked && orderStore.departureTime === code;
             return (
               <TouchableOpacity
                 key={code}
-                style={[styles.timeChip, selected && styles.timeChipSelected]}
-                onPress={() => orderStore.setField('departureTime', code)}
+                style={[
+                  styles.timeChip,
+                  selected && styles.timeChipSelected,
+                  timeMissing && !timePicked && styles.missingOutline,
+                ]}
+                onPress={() => selectDepartureTime(code)}
                 activeOpacity={0.85}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
@@ -428,29 +476,40 @@ export default function NewOrderScreen() {
         {/* Yo'lovchi soni + 1-tap Bo'sh mashina (Salon) toggle */}
         <View style={styles.sectionHeadRow}>
           <View style={styles.sectionHeadInline}>
-            <Icon name="people" size={16} color={colors.textMuted} />
-            <Text style={styles.sectionLabel}>{t('newOrder.personsStep')}</Text>
+            <Icon
+              name="people"
+              size={16}
+              color={personsMissing ? colors.error : colors.textMuted}
+            />
+            <Text style={[styles.sectionLabel, personsMissing && styles.sectionLabelMissing]}>
+              {t('newOrder.personsStep')}
+            </Text>
           </View>
           <TouchableOpacity
-            style={[styles.fullCarPill, isFullCar && styles.fullCarPillActive]}
-            onPress={() => toggleFullCar(!isFullCar)}
+            style={[styles.fullCarPill, selectedFullCar && styles.fullCarPillActive]}
+            onPress={() => toggleFullCar(!selectedFullCar)}
             activeOpacity={0.85}
             accessibilityRole="switch"
-            accessibilityState={{ checked: isFullCar }}
+            accessibilityState={{ checked: selectedFullCar }}
             accessibilityLabel={t('tariff.fullCar')}
           >
             <Icon
               name="car"
               size={14}
-              color={isFullCar ? colors.textOnPrimary : colors.primary}
+              color={selectedFullCar ? colors.textOnPrimary : colors.primary}
             />
-            <Text style={[styles.fullCarPillText, isFullCar && styles.fullCarPillTextActive]}>
+            <Text
+              style={[styles.fullCarPillText, selectedFullCar && styles.fullCarPillTextActive]}
+            >
               {t('tariff.fullCar')}
             </Text>
           </TouchableOpacity>
         </View>
-        <View style={styles.segment} onLayout={handleSegLayout}>
-          {cell > 0 && !isFullCar && (
+        <View
+          style={[styles.segment, personsMissing && !personsPicked && styles.missingOutline]}
+          onLayout={handleSegLayout}
+        >
+          {cell > 0 && personsPicked && !selectedFullCar && (
             <Animated.View
               pointerEvents="none"
               style={[
@@ -467,7 +526,7 @@ export default function NewOrderScreen() {
             </Animated.View>
           )}
           {PERSON_OPTIONS.map((n) => {
-            const selected = !isFullCar && persons === n;
+            const selected = personsPicked && !selectedFullCar && persons === n;
             return (
               <TouchableOpacity
                 key={n}
@@ -632,40 +691,87 @@ export default function NewOrderScreen() {
         )}
       </ScrollView>
 
-      {/* Pinned footer: the price and the one button that matters are always on screen */}
+      {/* Pinned footer: Buyurtma tafsilotlari directly above the Buyurtma berish CTA */}
       <View style={styles.footer}>
-        <View style={styles.priceRow}>
-          <View style={styles.priceTexts}>
-            <Text style={styles.priceLabel}>{t('order.price')}</Text>
-            <Text
-              style={[styles.priceNote, (routeUnavailable || quoteFailed) && styles.priceNoteError]}
-              numberOfLines={1}
-            >
-              {footerNote}
+        <View style={styles.detailsCard}>
+          <View style={styles.detailsHeader}>
+            <Text style={styles.detailsTitle}>{t('newOrder.orderDetailsTitle')}</Text>
+            {quoteFailed ? (
+              <TouchableOpacity
+                onPress={() => setQuoteReloadKey((k) => k + 1)}
+                activeOpacity={0.75}
+                style={styles.retryPriceBtn}
+              >
+                <Text style={styles.retryPriceText}>↻ {t('common.retry')}</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.priceValue}>
+                {routeUnavailable
+                  ? '—'
+                  : !personsPicked
+                  ? '—'
+                  : quote
+                  ? `${formatPrice(quote.price)} ${t('common.currency')}`
+                  : '…'}
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.detailsRouteRow}>
+            <View style={styles.detailDotFrom} />
+            <Text style={styles.detailsRouteText} numberOfLines={1}>
+              {from} → {to}
             </Text>
           </View>
-          {quoteFailed ? (
-            <TouchableOpacity
-              onPress={() => setQuoteReloadKey((k) => k + 1)}
-              activeOpacity={0.75}
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: radius.pill,
-                backgroundColor: colors.primary50,
-              }}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 13 }}>
-                ↻ {t('common.retry')}
+
+          <View style={styles.detailsChipsRow}>
+            <View style={styles.detailChip}>
+              <Icon
+                name="clock"
+                size={13}
+                color={timePicked ? colors.primary : colors.textMuted}
+              />
+              <Text
+                style={[styles.detailChipText, !timePicked && styles.detailChipMuted]}
+                numberOfLines={1}
+              >
+                {departureSummaryLabel}
               </Text>
-            </TouchableOpacity>
-          ) : (
-            <Text style={styles.priceValue}>
-              {quote
-                ? `${formatPrice(quote.price)} ${t('common.currency')}`
-                : routeUnavailable
-                ? '—'
-                : '…'}
+            </View>
+            <View style={styles.detailChip}>
+              <Icon
+                name={selectedFullCar ? 'car' : 'people'}
+                size={13}
+                color={personsPicked ? colors.primary : colors.textMuted}
+              />
+              <Text
+                style={[styles.detailChipText, !personsPicked && styles.detailChipMuted]}
+                numberOfLines={1}
+              >
+                {personsSummaryLabel}
+              </Text>
+            </View>
+            <View style={styles.detailChip}>
+              <Icon
+                name={orderStore.paymentMethod === 'card' ? 'card' : 'cash'}
+                size={13}
+                color={colors.primary}
+              />
+              <Text style={styles.detailChipText} numberOfLines={1}>
+                {paymentLabel}
+              </Text>
+            </View>
+          </View>
+
+          {activeExtraLabels.length > 0 && (
+            <Text style={styles.detailsExtrasText} numberOfLines={1}>
+              {activeExtraLabels.join(' · ')}
+            </Text>
+          )}
+
+          {(routeUnavailable || quoteFailed) && (
+            <Text style={styles.priceNoteError} numberOfLines={1}>
+              {routeUnavailable ? t('newOrder.routeUnavailable') : t('errors.networkError')}
             </Text>
           )}
         </View>
@@ -943,6 +1049,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
+  sectionLabelMissing: {
+    color: colors.error,
+  },
+  missingOutline: {
+    borderColor: colors.error,
+  },
   fullCarPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1142,7 +1254,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm + 2,
     paddingBottom: spacing.md,
     shadowColor: '#0E1730',
     shadowOffset: { width: 0, height: -6 },
@@ -1150,12 +1262,86 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     shadowRadius: 16,
     elevation: 12,
   },
-  priceRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
-  priceTexts: { flex: 1, marginRight: spacing.sm },
-  priceLabel: { ...typography.small, color: colors.textMuted },
-  priceNote: { ...typography.caption, color: colors.textSecondary },
-  priceNoteError: { color: colors.error },
-  priceValue: { ...typography.h2, color: colors.primary },
+  detailsCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    marginBottom: spacing.sm + 2,
+    gap: 6,
+  },
+  detailsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  detailsTitle: {
+    ...typography.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  detailsRouteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  detailDotFrom: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.success,
+  },
+  detailsRouteText: {
+    ...typography.bodyBold,
+    color: colors.text,
+    fontSize: 14,
+    flex: 1,
+  },
+  detailsChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  detailChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  detailChipText: {
+    ...typography.small,
+    color: colors.text,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  detailChipMuted: {
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
+  detailsExtrasText: {
+    ...typography.small,
+    color: colors.textSecondary,
+    fontSize: 12,
+  },
+  retryPriceBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary50,
+  },
+  retryPriceText: { color: colors.primary, fontWeight: '700', fontSize: 12 },
+  priceNoteError: { ...typography.small, color: colors.error, fontWeight: '600' },
+  priceValue: { ...typography.h3, color: colors.primary, fontWeight: '800' },
 
   // Sheets
   sheetBackdrop: {

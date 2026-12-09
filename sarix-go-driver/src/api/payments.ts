@@ -52,6 +52,7 @@ export interface TopupScreenshotResponse {
   success: boolean;
   payment_id: number;
   amount: number;
+  detected_amount?: number | null;
   status: 'pending' | 'approved' | 'rejected';
   auto_approved?: boolean;
   balance?: number;
@@ -60,17 +61,18 @@ export interface TopupScreenshotResponse {
 }
 
 /**
- * In-app manual top-up: upload a payment screenshot for admin approval.
- * Mirrors the Telegram bot flow - the screenshot is forwarded to the admin who
- * approves/rejects it; on approval the driver's balance is credited (with the
- * 50% first-payment bonus).
+ * In-app manual top-up: upload a payment screenshot for automatic amount OCR +
+ * admin approval. When `amount` is omitted, the backend reads the exact transfer
+ * amount from the receipt image and sends it to the admin along with the screenshot.
  */
 export async function submitTopupScreenshot(
-  amount: number,
-  imageUri: string
+  imageUri: string,
+  amount?: number
 ): Promise<TopupScreenshotResponse> {
   const form = new FormData();
-  form.append('amount', String(amount));
+  if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0) {
+    form.append('amount', String(Math.round(amount)));
+  }
 
   // Only trust an extension from the final path segment: Android's photo-picker
   // URIs (content://com.android.providers.media.photopicker/...) contain dots in
