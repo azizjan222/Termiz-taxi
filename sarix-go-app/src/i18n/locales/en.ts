@@ -24,6 +24,7 @@ export default {
     sending: 'Sending...',
     comingSoon: 'Coming soon',
     ok: 'OK',
+    done: 'Done',
   },
   language: {
     select: 'Select language',
@@ -283,6 +284,11 @@ export default {
     enterName: 'Enter your name',
     editTitle: 'Edit profile',
     changePhoto: 'Change photo',
+    photoSheetTitle: 'Profile photo',
+    pickGallery: 'Choose from gallery',
+    takePhoto: 'Take a photo',
+    cameraPermission: 'Camera permission is required',
+    quickSettingsTitle: 'Quick settings',
   },
   settings: {
     title: 'Settings',
@@ -516,6 +522,9 @@ export default {
   },
   history: {
     empty: 'No orders',
+    sheetTitle: 'Order details',
+    repeatOrder: 'Repeat route',
+    viewDetails: 'View details',
   },
   channels: {
     orders: 'Orders',

@@ -21,8 +21,8 @@ import { useThemeStore } from '../src/store/theme';
 import { typography, spacing, radius } from '../src/theme';
 import type { ThemeColors } from '../src/theme/colors-themed';
 
-// Calm, eye-friendly royal blue gradient (zero yellow).
-const BLUE_GRADIENT: [string, string, string] = ['#2563EB', '#1D4ED8', '#1E3A8A'];
+// Unified Emerald-Teal Fintech hero gradient.
+const BLUE_GRADIENT: [string, string, string] = ['#064E3B', '#0F766E', '#0D9488'];
 
 // Must match LOGIN_CODE_LENGTH in app/services/telegram_auth.py.
 const CODE_LENGTH = 6;

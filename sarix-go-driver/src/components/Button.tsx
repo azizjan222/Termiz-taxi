@@ -89,7 +89,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 16,
     paddingHorizontal: 24,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
   },
   text: { ...typography.button, fontWeight: '700' },
 });

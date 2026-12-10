@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   Alert,
   Linking,
   Platform,
@@ -12,8 +13,9 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -26,9 +28,9 @@ import { useAuthStore } from '../../src/store/auth';
 import { uploadProfilePhoto, updateProfile } from '../../src/api/auth';
 import { API_URL } from '../../src/api/client';
 import { describeApiError } from '../../src/api/errors';
-import { useThemeStore } from '../../src/store/theme';
+import { changeLanguage, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../src/i18n';
+import { useThemeStore, type ThemeMode } from '../../src/store/theme';
 import { typography, spacing, radius } from '../../src/theme';
-import { gradients } from '../../src/theme/colors';
 import type { ThemeColors } from '../../src/theme/colors-themed';
 
 // Driver app package on Play Market
@@ -36,94 +38,83 @@ const DRIVER_APP_PACKAGE = 'uz.sarixgo.driver';
 const DRIVER_APP_PLAY_URL = `https://play.google.com/store/apps/details?id=${DRIVER_APP_PACKAGE}`;
 const DRIVER_APP_INTENT = `market://details?id=${DRIVER_APP_PACKAGE}`;
 
+const HERO_GRADIENT = ['#064E3B', '#0F766E', '#0D9488'] as const;
+const DRIVER_CARD_GRADIENT = ['#0F172A', '#132A2E', '#0F4C45'] as const;
+
+const THEMES: { mode: ThemeMode; labelKey: string; icon: IconName }[] = [
+  { mode: 'auto', labelKey: 'settings.themeAuto', icon: 'themeAuto' },
+  { mode: 'light', labelKey: 'settings.themeLight', icon: 'sun' },
+  { mode: 'dark', labelKey: 'settings.themeDark', icon: 'moon' },
+];
+
 interface MenuItem {
   icon: IconName;
   labelKey: string;
+  iconBg: string;
+  iconColor: string;
   onPress: () => void;
-  highlight?: boolean;
 }
 
-// Tinted background per menu item. The tints are fixed light pastels and the matching
-// foregrounds below are fixed dark shades, so each pair keeps its contrast in both light
-// and dark mode without needing a themed variant.
-const ICON_TINTS: Record<string, string> = {
-  'profile.inviteFriends': '#D1FAE5',    // soft emerald
-  'profile.orderHistory': '#EEF2FF',     // soft indigo
-  'profile.savedAddresses': '#E0F2FE',   // soft sky
-  'profile.paymentMethods': '#EEF2FF',   // soft indigo
-  'profile.notifications': '#E0F2FE',    // soft sky
-  'profile.promoCodes': '#D1FAE5',       // soft emerald
-  'ai.title': '#E0E7FF',                 // indigo
-  'profile.helpSupport': '#EEF2FF',      // soft indigo
-  'profile.settings': '#EEF1F8',         // gray
-};
-
-// Foreground for the icon on each tint above.
-const ICON_COLORS: Record<string, string> = {
-  'profile.inviteFriends': '#059669',
-  'profile.orderHistory': '#4F46E5',
-  'profile.savedAddresses': '#0284C7',
-  'profile.paymentMethods': '#4F46E5',
-  'profile.notifications': '#0284C7',
-  'profile.promoCodes': '#059669',
-  'ai.title': '#4F46E5',
-  'profile.helpSupport': '#4F46E5',
-  'profile.settings': '#4B5563',
-};
-
 export default function ProfileScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const logout = useAuthStore((s) => s.logout);
   const colors = useThemeStore((s) => s.colors);
   const isDark = useThemeStore((s) => s.isDark);
-  const styles = useMemo(() => createStyles(colors), [colors]);
-  const headerGradient = (isDark
-    ? [colors.surface, colors.background]
-    : ['#F2EEFF', '#FFFFFF']) as [string, string];
-  const [uploading, setUploading] = useState(false);
+  const themeMode = useThemeStore((s) => s.mode);
+  const setThemeMode = useThemeStore((s) => s.setMode);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
-  const aliveRef = useRef(true);
-  useEffect(() => () => { aliveRef.current = false; }, []);
-  // Synchronous double-tap guards; see the comments in the handlers below.
-  const photoInFlightRef = useRef(false);
-  const saveInFlightRef = useRef(false);
+  const [uploading, setUploading] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
+  const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [quickSettingsVisible, setQuickSettingsVisible] = useState(false);
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const pickAndUploadPhoto = async () => {
-    // Three controls call this (header avatar, modal avatar, modal "change photo" link) and
-    // only one was disabled while uploading. Each upload commit deletes the PREVIOUS
-    // profile_photo_url from disk, so a second one racing the first could unlink the file
-    // the first had just saved. A useState flag is too late: it lands on the next render.
+  const aliveRef = useRef(true);
+  useEffect(() => () => { aliveRef.current = false; }, []);
+  const photoInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
+
+  const uploadFromSource = async (source: 'gallery' | 'camera') => {
     if (photoInFlightRef.current) return;
     photoInFlightRef.current = true;
+    setPhotoSheetVisible(false);
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert(t('common.error'), t('profile.galleryPermission'));
-        return;
+      let result: ImagePicker.ImagePickerResult;
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert(t('common.error'), t('profile.cameraPermission'));
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.7,
+        });
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert(t('common.error'), t('profile.galleryPermission'));
+          return;
+        }
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.7,
+        });
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        // Was `ImagePicker.MediaTypeOptions.Images`, the last use of that deprecated enum
-        // in either app. If it is absent in expo-image-picker 56 the property access throws
-        // and the catch below reported it as a network problem, i.e. avatar upload looked
-        // permanently broken for an unrelated reason. Every other call site already uses
-        // the array form.
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.7,
-      });
       if (result.canceled || !result.assets?.[0]?.uri) return;
       setUploading(true);
       const { url } = await uploadProfilePhoto(result.assets[0].uri);
-      // Read the CURRENT user instead of the render-time closure, so an auth-store update
-      // that lands mid-upload is not rolled back by the spread.
       const current = useAuthStore.getState().user;
       if (current) setUser({ ...current, profile_photo_url: url });
     } catch (e: any) {
@@ -168,10 +159,6 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleLogout = () => {
-    setLogoutVisible(true);
-  };
-
   const confirmLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -199,57 +186,128 @@ export default function ProfileScreen() {
     }
   };
 
-  const menu: MenuItem[] = [
-    { icon: 'driver', labelKey: 'profile.becomeDriver', onPress: openDriverApp, highlight: true },
-    // Referral leads the list on purpose: it is the one row that asks something of the
-    // passenger rather than reporting back to them, and buried mid-list it went unseen.
-    { icon: 'gift', labelKey: 'profile.inviteFriends', onPress: () => router.push('/referral') },
-    { icon: 'history', labelKey: 'profile.orderHistory', onPress: () => router.push('/(tabs)/history') },
-    { icon: 'location', labelKey: 'profile.savedAddresses', onPress: () => router.push('/saved-addresses') },
-    { icon: 'card', labelKey: 'profile.paymentMethods', onPress: () => Alert.alert(t('common.comingSoon')) },
-    { icon: 'notification', labelKey: 'profile.notifications', onPress: () => router.push('/notifications') },
-    { icon: 'tag', labelKey: 'profile.promoCodes', onPress: () => Alert.alert(t('common.comingSoon')) },
-    { icon: 'robot', labelKey: 'ai.title', onPress: () => router.push('/ai-chat') },
-    // Reaching a human, one tap from the profile — it used to be buried at the bottom of
-    // the Yordam / FAQ screen. "Yordam / FAQ" itself used to sit on this row and now lives
-    // inside Settings: this list is for things a passenger reaches often, and a page of
-    // reference answers is not one of them, whereas support is what they come looking for.
-    { icon: 'chat', labelKey: 'profile.helpSupport', onPress: () => router.push('/support') },
-    { icon: 'settings', labelKey: 'profile.settings', onPress: () => router.push('/settings') },
+  const avatarUri = user?.profile_photo_url
+    ? (user.profile_photo_url.startsWith('http')
+      ? user.profile_photo_url
+      : `${API_URL}${user.profile_photo_url}`)
+    : null;
+
+  const menuGroups: MenuItem[][] = [
+    [
+      {
+        icon: 'gift',
+        labelKey: 'profile.inviteFriends',
+        iconBg: isDark ? 'rgba(16, 185, 129, 0.18)' : '#ECFDF5',
+        iconColor: isDark ? '#34D399' : '#059669',
+        onPress: () => router.push('/referral'),
+      },
+      {
+        icon: 'history',
+        labelKey: 'profile.orderHistory',
+        iconBg: isDark ? 'rgba(20, 184, 166, 0.18)' : '#F0FDFA',
+        iconColor: isDark ? '#2DD4BF' : '#0F766E',
+        onPress: () => router.push('/(tabs)/history'),
+      },
+      {
+        icon: 'location',
+        labelKey: 'profile.savedAddresses',
+        iconBg: isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE',
+        iconColor: isDark ? '#38BDF8' : '#0284C7',
+        onPress: () => router.push('/saved-addresses'),
+      },
+    ],
+    [
+      {
+        icon: 'card',
+        labelKey: 'profile.paymentMethods',
+        iconBg: isDark ? 'rgba(20, 184, 166, 0.18)' : '#CCFBF1',
+        iconColor: isDark ? '#5EEAD4' : '#0F766E',
+        onPress: () => Alert.alert(t('common.comingSoon')),
+      },
+      {
+        icon: 'notification',
+        labelKey: 'profile.notifications',
+        iconBg: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7',
+        iconColor: isDark ? '#FBBF24' : '#D97706',
+        onPress: () => router.push('/notifications'),
+      },
+      {
+        icon: 'tag',
+        labelKey: 'profile.promoCodes',
+        iconBg: isDark ? 'rgba(16, 185, 129, 0.18)' : '#D1FAE5',
+        iconColor: isDark ? '#34D399' : '#047857',
+        onPress: () => Alert.alert(t('common.comingSoon')),
+      },
+    ],
+    [
+      {
+        icon: 'robot',
+        labelKey: 'ai.title',
+        iconBg: isDark ? 'rgba(20, 184, 166, 0.18)' : '#ECFDF5',
+        iconColor: isDark ? '#2DD4BF' : '#0F766E',
+        onPress: () => router.push('/ai-chat'),
+      },
+      {
+        icon: 'chat',
+        labelKey: 'profile.helpSupport',
+        iconBg: isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE',
+        iconColor: isDark ? '#38BDF8' : '#0369A1',
+        onPress: () => router.push('/support'),
+      },
+      {
+        icon: 'settings',
+        labelKey: 'profile.settings',
+        iconBg: isDark ? 'rgba(148, 163, 184, 0.18)' : '#F1F5F9',
+        iconColor: isDark ? '#CBD5E1' : '#475569',
+        onPress: () => router.push('/settings'),
+      },
+    ],
   ];
 
-  const becomeDriver = menu.find((m) => m.highlight);
-  const regularItems = menu.filter((m) => !m.highlight);
+  const currentLang = (i18n.language as SupportedLanguage) || 'uz';
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Header band */}
+        {/* Emerald-Teal Fintech Hero Header */}
         <LinearGradient
-          colors={headerGradient}
+          colors={HERO_GRADIENT}
           start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
+          end={{ x: 1, y: 1 }}
           style={styles.headerBand}
         >
-          <TouchableOpacity
-            style={styles.editPill}
-            onPress={openEditModal}
-            activeOpacity={0.8}
-          >
-            <Icon name="edit" size={13} color={colors.primary} />
-            <Text style={styles.editPillText}>{t('common.edit')}</Text>
-          </TouchableOpacity>
+          <View style={styles.heroOrbLarge} pointerEvents="none" />
+          <View style={styles.heroOrbSmall} pointerEvents="none" />
 
-          <TouchableOpacity onPress={pickAndUploadPhoto} disabled={uploading} activeOpacity={0.85}>
-            {user?.profile_photo_url ? (
-              <Image
-                source={{
-                  uri: user.profile_photo_url.startsWith('http')
-                    ? user.profile_photo_url
-                    : `${API_URL}${user.profile_photo_url}`,
-                }}
-                style={styles.avatar}
-              />
+          <View style={styles.headerTopRow}>
+            <TouchableOpacity
+              style={styles.quickBtn}
+              onPress={() => setQuickSettingsVisible(true)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={t('profile.quickSettingsTitle')}
+            >
+              <Icon name="palette" size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.editPill}
+              onPress={openEditModal}
+              activeOpacity={0.85}
+            >
+              <Icon name="edit" size={13} color="#FFFFFF" />
+              <Text style={styles.editPillText}>{t('common.edit')}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => setPhotoSheetVisible(true)}
+            disabled={uploading}
+            activeOpacity={0.85}
+            style={styles.avatarTouch}
+          >
+            {avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={styles.avatar} />
             ) : (
               <View style={styles.avatar}>
                 <Text style={styles.avatarText}>
@@ -259,14 +317,16 @@ export default function ProfileScreen() {
             )}
             <View style={styles.avatarEdit}>
               {uploading ? (
-                <Text style={styles.avatarEditText}>…</Text>
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Icon name="camera" size={13} color={colors.text} />
+                <Icon name="camera" size={14} color="#FFFFFF" />
               )}
             </View>
           </TouchableOpacity>
 
-          <Text style={styles.userName}>{user?.first_name || ''}</Text>
+          <Text style={styles.userName} numberOfLines={1}>
+            {user?.first_name || ''}
+          </Text>
           <Text style={styles.userPhone}>
             {user?.phone?.startsWith('google:')
               ? user?.contact_phone || 'Google'
@@ -274,74 +334,73 @@ export default function ProfileScreen() {
           </Text>
         </LinearGradient>
 
-        {/* TEMP: invite-a-friend promo hidden — re-enable later */}
-        {/* Promo banner */}
-        {/*
-        <View style={styles.promo}>
-          <Icon name="gift" size={24} color={colors.accent} style={styles.promoIcon} />
-          <Text style={styles.promoText}>{t('profile.inviteFriends')}</Text>
-        </View>
-        */}
-
-        {/* Become driver — calm blue banner */}
-        {becomeDriver && (
+        <View style={styles.body}>
+          {/* Metallic Dark-Emerald Become Driver Card */}
           <TouchableOpacity
-            onPress={becomeDriver.onPress}
-            activeOpacity={0.9}
+            onPress={openDriverApp}
+            activeOpacity={0.92}
             style={styles.driverWrap}
           >
             <LinearGradient
-              colors={gradients.gold}
+              colors={DRIVER_CARD_GRADIENT}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.driverBanner}
             >
+              <View style={styles.driverOrb} pointerEvents="none" />
               <View style={styles.driverIconTile}>
-                <Icon name={becomeDriver.icon} size={24} color="#FFFFFF" />
+                <Icon name="driver" size={23} color="#5EEAD4" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.driverTitle}>{t(becomeDriver.labelKey)}</Text>
+                <Text style={styles.driverTitle}>{t('profile.becomeDriver')}</Text>
                 <Text style={styles.driverSubtitle}>{t('becomeDriver.subtitle')}</Text>
+              </View>
+              <View style={styles.driverArrow}>
+                <Icon name="arrowRight" size={16} color="#042F2E" />
               </View>
             </LinearGradient>
           </TouchableOpacity>
-        )}
 
-        {/* Menu */}
-        <View style={styles.menu}>
-          {regularItems.map((item, i) => (
-            <TouchableOpacity
-              key={i}
-              style={styles.menuItem}
-              onPress={item.onPress}
-              activeOpacity={0.7}
-            >
-              <View
-                style={[
-                  styles.menuIconTile,
-                  { backgroundColor: ICON_TINTS[item.labelKey] || colors.surface },
-                ]}
-              >
-                <Icon
-                  name={item.icon}
-                  size={20}
-                  color={ICON_COLORS[item.labelKey] || colors.textSecondary}
-                />
-              </View>
-              <Text style={styles.menuLabel}>{t(item.labelKey)}</Text>
-            </TouchableOpacity>
+          {/* Grouped Clean Menu Cards */}
+          {menuGroups.map((group, gIdx) => (
+            <View key={gIdx} style={styles.menuGroup}>
+              {group.map((item, idx) => (
+                <TouchableOpacity
+                  key={item.labelKey}
+                  style={[
+                    styles.menuItem,
+                    idx < group.length - 1 && styles.menuItemBorder,
+                  ]}
+                  onPress={item.onPress}
+                  activeOpacity={0.75}
+                >
+                  <View style={[styles.menuIconTile, { backgroundColor: item.iconBg }]}>
+                    <Icon name={item.icon} size={20} color={item.iconColor} />
+                  </View>
+                  <Text style={styles.menuLabel}>{t(item.labelKey)}</Text>
+                  <Icon name="chevronRight" size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              ))}
+            </View>
           ))}
+
+          {/* Logout */}
+          <TouchableOpacity
+            style={styles.logoutButton}
+            onPress={() => setLogoutVisible(true)}
+            activeOpacity={0.85}
+          >
+            <Icon name="logout" size={17} color={colors.error} />
+            <Text style={styles.logoutText}>{t('profile.logout')}</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.version}>
+            {t('profile.version', { version: Constants.expoConfig?.version || '1.0.51' })}
+          </Text>
         </View>
-
-        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <Text style={styles.logoutText}>{t('profile.logout')}</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.version}>
-          {t('profile.version', { version: Constants.expoConfig?.version || '1.0.51' })}
-        </Text>
       </ScrollView>
 
+      {/* Logout Floating Bottom Sheet */}
       <LogoutConfirmModal
         visible={logoutVisible}
         loading={loggingOut}
@@ -349,33 +408,168 @@ export default function ProfileScreen() {
         onConfirm={confirmLogout}
       />
 
-      {/* Edit profile modal */}
+      {/* Floating Bottom Sheet 1: Photo Source Picker */}
+      <Modal
+        visible={photoSheetVisible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setPhotoSheetVisible(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            style={styles.sheetBackdrop}
+            onPress={() => setPhotoSheetVisible(false)}
+          />
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{t('profile.photoSheetTitle')}</Text>
+            <TouchableOpacity
+              style={styles.sheetOptionRow}
+              onPress={() => uploadFromSource('gallery')}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.sheetOptionIcon, { backgroundColor: isDark ? 'rgba(20, 184, 166, 0.18)' : '#ECFDF5' }]}>
+                <Icon name="image" size={20} color={isDark ? '#2DD4BF' : '#0F766E'} />
+              </View>
+              <Text style={styles.sheetOptionText}>{t('profile.pickGallery')}</Text>
+              <Icon name="chevronRight" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.sheetOptionRow}
+              onPress={() => uploadFromSource('camera')}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.sheetOptionIcon, { backgroundColor: isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE' }]}>
+                <Icon name="camera" size={20} color={isDark ? '#38BDF8' : '#0284C7'} />
+              </View>
+              <Text style={styles.sheetOptionText}>{t('profile.takePhoto')}</Text>
+              <Icon name="chevronRight" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.sheetCancelBtn}
+              onPress={() => setPhotoSheetVisible(false)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sheetCancelText}>{t('common.cancel')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Floating Bottom Sheet 2: Quick Settings (Theme + Language) */}
+      <Modal
+        visible={quickSettingsVisible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setQuickSettingsVisible(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            style={styles.sheetBackdrop}
+            onPress={() => setQuickSettingsVisible(false)}
+          />
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{t('profile.quickSettingsTitle')}</Text>
+
+            <Text style={styles.quickSectionLabel}>{t('settings.theme')}</Text>
+            <View style={styles.themeRow}>
+              {THEMES.map((item) => {
+                const active = themeMode === item.mode;
+                return (
+                  <TouchableOpacity
+                    key={item.mode}
+                    style={[styles.themeChip, active && styles.themeChipActive]}
+                    onPress={() => setThemeMode(item.mode)}
+                    activeOpacity={0.8}
+                  >
+                    <Icon
+                      name={item.icon}
+                      size={18}
+                      color={active ? '#FFFFFF' : colors.textSecondary}
+                    />
+                    <Text
+                      style={[styles.themeChipText, active && styles.themeChipTextActive]}
+                      numberOfLines={1}
+                    >
+                      {t(item.labelKey)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.quickSectionLabel, { marginTop: 14 }]}>
+              {t('settings.language')}
+            </Text>
+            <View style={styles.langGrid}>
+              {SUPPORTED_LANGUAGES.map((lang) => {
+                const active = currentLang === lang.code;
+                return (
+                  <TouchableOpacity
+                    key={lang.code}
+                    style={[styles.langChip, active && styles.langChipActive]}
+                    onPress={() => {
+                      changeLanguage(lang.code);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.langFlag}>{lang.flag}</Text>
+                    <Text
+                      style={[styles.langLabel, active && styles.langLabelActive]}
+                      numberOfLines={1}
+                    >
+                      {lang.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TouchableOpacity
+              style={[styles.sheetCancelBtn, { marginTop: 14 }]}
+              onPress={() => setQuickSettingsVisible(false)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sheetCancelText}>{t('common.done')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Floating Bottom Sheet 3: Edit Profile */}
       <Modal
         visible={editVisible}
         transparent
-        animationType="fade"
+        animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setEditVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{t('profile.editTitle')}</Text>
+        <KeyboardAvoidingView
+          style={styles.sheetOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={styles.sheetBackdrop}
+            onPress={() => { if (!saving) setEditVisible(false); }}
+          />
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{t('profile.editTitle')}</Text>
 
-            {/* Avatar preview + change photo */}
             <TouchableOpacity
               style={styles.modalAvatarWrap}
-              onPress={pickAndUploadPhoto}
+              onPress={() => {
+                setEditVisible(false);
+                setTimeout(() => setPhotoSheetVisible(true), 180);
+              }}
               disabled={uploading}
               activeOpacity={0.8}
             >
-              {user?.profile_photo_url ? (
-                <Image
-                  source={{
-                    uri: user.profile_photo_url.startsWith('http')
-                      ? user.profile_photo_url
-                      : `${API_URL}${user.profile_photo_url}`,
-                  }}
-                  style={styles.modalAvatar}
-                />
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={styles.modalAvatar} />
               ) : (
                 <View style={styles.modalAvatar}>
                   <Text style={styles.avatarText}>
@@ -383,14 +577,11 @@ export default function ProfileScreen() {
                   </Text>
                 </View>
               )}
-            </TouchableOpacity>
-            <TouchableOpacity onPress={pickAndUploadPhoto} disabled={uploading}>
-              <Text style={styles.modalPhotoBtn}>
-                {uploading ? '…' : t('profile.changePhoto')}
-              </Text>
+              <View style={styles.modalAvatarBadge}>
+                <Icon name="camera" size={13} color="#FFFFFF" />
+              </View>
             </TouchableOpacity>
 
-            {/* Name input */}
             <Text style={styles.modalLabel}>{t('common.name')}</Text>
             <TextInput
               style={styles.modalInput}
@@ -401,12 +592,12 @@ export default function ProfileScreen() {
               autoCapitalize="words"
             />
 
-            {/* Actions */}
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={[styles.modalBtn, styles.modalBtnCancel]}
                 onPress={() => setEditVisible(false)}
                 disabled={saving}
+                activeOpacity={0.8}
               >
                 <Text style={styles.modalBtnCancelText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
@@ -414,212 +605,416 @@ export default function ProfileScreen() {
                 style={[styles.modalBtn, styles.modalBtnSave]}
                 onPress={handleSaveProfile}
                 disabled={saving}
+                activeOpacity={0.85}
               >
                 {saving ? (
-                  <ActivityIndicator color={colors.textOnPrimary} />
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.modalBtnSaveText}>{t('common.save')}</Text>
                 )}
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, isDark: boolean) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surface },
   scroll: { paddingBottom: spacing.xxl },
   headerBand: {
     alignItems: 'center',
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xl,
+    paddingTop: spacing.md,
+    paddingBottom: 46,
     paddingHorizontal: spacing.lg,
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    overflow: 'hidden',
   },
-  editPill: {
+  heroOrbLarge: {
     position: 'absolute',
-    top: spacing.md,
-    right: spacing.lg,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    top: -70,
+    right: -50,
+  },
+  heroOrbSmall: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(94,234,212,0.08)',
+    bottom: -40,
+    left: -30,
+  },
+  headerTopRow: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.card,
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  quickBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.pill,
   },
-  editPillText: { ...typography.small, color: colors.primary, fontWeight: '700' },
+  editPillText: { fontSize: 12, color: '#FFFFFF', fontWeight: '700' },
+  avatarTouch: { position: 'relative', marginBottom: 12 },
   avatar: {
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: colors.primary,
+    backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,
-    borderColor: colors.textOnPrimary,
+    borderColor: 'rgba(255,255,255,0.38)',
   },
-  avatarText: { ...typography.h1, color: colors.textOnPrimary },
+  avatarText: { fontSize: 36, color: '#FFFFFF', fontWeight: '800' },
   avatarEdit: {
     position: 'absolute',
-    right: 0,
+    right: -2,
     bottom: 0,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.white,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#14B8A6',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.divider,
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
   },
-  avatarEditText: { fontSize: 13 },
-  userName: { ...typography.h2, color: colors.text, marginTop: spacing.md },
-  userPhone: { ...typography.caption, color: colors.textSecondary, marginTop: 2 },
-  promo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    marginVertical: spacing.md,
+  userName: { ...typography.h2, color: '#FFFFFF', fontWeight: '800' },
+  userPhone: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.8)',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
-  promoIcon: { marginRight: spacing.md },
-  promoText: { flex: 1, ...typography.body, color: colors.textOnPrimary },
+  body: { paddingHorizontal: 18, marginTop: -28 },
   driverWrap: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
-    borderRadius: radius.lg,
-    shadowColor: colors.accentDark,
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
+    borderRadius: 22,
+    marginBottom: 14,
+    shadowColor: '#064E3B',
+    shadowOpacity: isDark ? 0.35 : 0.2,
+    shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    elevation: 5,
   },
   driverBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: spacing.md,
-    borderRadius: radius.lg,
+    padding: 16,
+    borderRadius: 22,
+    gap: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(94, 234, 212, 0.18)',
+  },
+  driverOrb: {
+    position: 'absolute',
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: 'rgba(20, 184, 166, 0.14)',
+    right: -24,
+    top: -32,
   },
   driverIconTile: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    backgroundColor: 'rgba(20, 184, 166, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(94, 234, 212, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
   },
-  driverTitle: { ...typography.bodyBold, color: '#FFFFFF', fontWeight: '700' },
+  driverTitle: { fontSize: 15.5, fontWeight: '800', color: '#FFFFFF' },
   driverSubtitle: {
-    ...typography.small,
-    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12.5,
+    color: 'rgba(204, 251, 241, 0.82)',
     marginTop: 2,
   },
-  menu: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
-    gap: spacing.sm,
+  driverArrow: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
+    backgroundColor: '#5EEAD4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuGroup: {
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 14,
+    overflow: 'hidden',
+    shadowColor: '#064E3B',
+    shadowOpacity: isDark ? 0.18 : 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   },
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.background,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    shadowColor: '#0E1730',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+  },
+  menuItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
   },
   menuIconTile: {
     width: 40,
     height: 40,
-    borderRadius: radius.md,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
+    marginRight: 12,
   },
-  menuLabel: { ...typography.body, color: colors.text, flex: 1 },
+  menuLabel: { fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 },
   logoutButton: {
-    marginTop: spacing.lg,
-    padding: spacing.md,
+    paddingVertical: 15,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.errorLight,
+    borderRadius: 18,
+    marginTop: 2,
   },
-  logoutText: { ...typography.bodyBold, color: colors.error },
+  logoutText: { fontSize: 15, fontWeight: '700', color: colors.error },
   version: {
-    ...typography.small,
+    fontSize: 12,
     color: colors.textMuted,
     textAlign: 'center',
-    marginTop: spacing.md,
+    marginTop: 14,
   },
-  modalOverlay: {
+  // Floating Bottom Sheets
+  sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    padding: spacing.lg,
+    justifyContent: 'flex-end',
   },
-  modalCard: {
-    backgroundColor: colors.background,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
+  sheetBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.backdrop,
+  },
+  sheetCard: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: 'center',
+    marginBottom: 16,
+  },
+  sheetTitle: {
+    ...typography.h3,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  sheetOptionRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 10,
   },
-  modalTitle: { ...typography.h2, color: colors.text, marginBottom: spacing.md },
-  modalAvatarWrap: { marginBottom: spacing.sm },
+  sheetOptionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetOptionText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  sheetCancelBtn: {
+    marginTop: 4,
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sheetCancelText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  quickSectionLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 8,
+  },
+  themeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  themeChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  themeChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  themeChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  themeChipTextActive: {
+    color: '#FFFFFF',
+  },
+  langGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  langChip: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  langChipActive: {
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.primary,
+  },
+  langFlag: { fontSize: 17 },
+  langLabel: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  langLabelActive: {
+    fontWeight: '800',
+    color: isDark ? '#2DD4BF' : colors.primary,
+  },
+  modalAvatarWrap: {
+    alignSelf: 'center',
+    position: 'relative',
+    marginBottom: 16,
+  },
   modalAvatar: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalPhotoBtn: {
-    ...typography.bodyBold,
-    color: colors.primary,
-    marginBottom: spacing.md,
+  modalAvatarBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#14B8A6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.card,
   },
   modalLabel: {
-    ...typography.caption,
+    fontSize: 13,
+    fontWeight: '600',
     color: colors.textSecondary,
-    alignSelf: 'flex-start',
-    marginBottom: spacing.xs,
+    marginBottom: 6,
   },
   modalInput: {
-    ...typography.body,
+    fontSize: 15,
     color: colors.text,
     width: '100%',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.divider,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginBottom: spacing.lg,
+    borderColor: colors.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 16,
   },
-  modalActions: { flexDirection: 'row', gap: spacing.md, width: '100%' },
+  modalActions: { flexDirection: 'row', gap: 12, width: '100%' },
   modalBtn: {
     flex: 1,
-    paddingVertical: spacing.md,
-    borderRadius: radius.md,
+    paddingVertical: 15,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalBtnCancel: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.divider,
+    borderColor: colors.border,
   },
-  modalBtnCancelText: { ...typography.bodyBold, color: colors.textSecondary },
+  modalBtnCancelText: { fontSize: 15, fontWeight: '700', color: colors.textSecondary },
   modalBtnSave: { backgroundColor: colors.primary },
-  modalBtnSaveText: { ...typography.bodyBold, color: colors.textOnPrimary },
+  modalBtnSaveText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
 });

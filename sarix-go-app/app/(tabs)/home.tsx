@@ -33,12 +33,12 @@ import type { ThemeColors } from '../../src/theme/colors-themed';
  */
 const CARD_WASH = {
   taxi: {
-    light: isWinterSeason() ? (['#EBF4FF', '#DBEAFE'] as const) : (['#EEF2FF', '#E0E7FF'] as const),
-    dark: isWinterSeason() ? (['#13264D', '#1B366B'] as const) : (['#1E294B', '#263563'] as const),
+    light: isWinterSeason() ? (['#E6FAF5', '#CCFBF1'] as const) : (['#ECFDF5', '#CCFBF1'] as const),
+    dark: isWinterSeason() ? (['#0B2B29', '#12403C'] as const) : (['#0B2B29', '#12403C'] as const),
   },
   parcel: {
-    light: isWinterSeason() ? (['#ECFEFF', '#CFFAFE'] as const) : (['#ECFDF5', '#D1FAE5'] as const),
-    dark: isWinterSeason() ? (['#0F2F38', '#15424F'] as const) : (['#132F2B', '#183F39'] as const),
+    light: isWinterSeason() ? (['#FFFBEB', '#FEF3C7'] as const) : (['#FFFBEB', '#FEF3C7'] as const),
+    dark: isWinterSeason() ? (['#2B210B', '#3D2E0F'] as const) : (['#2B210B', '#3D2E0F'] as const),
   },
 };
 
@@ -212,7 +212,7 @@ export default function HomeScreen() {
   }) => {
     const isTaxi = opts.service === 'taxi';
     const wash = CARD_WASH[opts.service][isDark ? 'dark' : 'light'];
-    const accentColor = isTaxi ? colors.primary : colors.success;
+    const accentColor = isTaxi ? colors.primary : colors.warning;
 
     return (
       <TouchableOpacity
@@ -237,7 +237,7 @@ export default function HomeScreen() {
             <View
               style={[
                 styles.cardIcon,
-                { backgroundColor: isTaxi ? colors.primary : colors.success },
+                { backgroundColor: isTaxi ? colors.primary : '#D97706' },
               ]}
             >
               <Icon
@@ -452,9 +452,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
 
   // Service cards
   cardShadow: {
-    borderRadius: radius.lg,
+    borderRadius: 20,
     marginBottom: spacing.sm + 4,
-    shadowColor: '#1A1240',
+    shadowColor: '#064E3B',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.09,
     shadowRadius: 14,
@@ -596,7 +596,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary50,
+    backgroundColor: colors.accentSoft,
   },
   savedShortcutText: {
     ...typography.small,
@@ -610,7 +610,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.card,
-    borderRadius: radius.md,
+    borderRadius: 16,
     paddingHorizontal: spacing.md,
     paddingVertical: 11,
     borderWidth: 1,
@@ -621,7 +621,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.primary50,
+    backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },

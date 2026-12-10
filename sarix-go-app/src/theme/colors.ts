@@ -1,89 +1,87 @@
 /**
- * Sarix Go static brand colors (light).
- * Mirrors `lightColors` in colors-themed.ts. Prefer the themed store
- * (useThemeStore((s) => s.colors)) in screens so dark mode works; this static
- * export is used by a couple of theme-independent spots (splash, logo).
+ * Sarix Go static brand colors (light) — Emerald-Teal Fintech palette.
+ * Mirrors `lightColors` in colors-themed.ts.
  */
 export const colors = {
-  // Primary brand (indigo)
-  primary: '#4F46E5',
-  primaryLight: '#6366F1',
-  primaryDark: '#4338CA',
+  // Primary brand (deep emerald-teal)
+  primary: '#0F766E',
+  primaryLight: '#14B8A6',
+  primaryDark: '#064E3B',
 
-  // Accent (soft sky blue)
-  accent: '#3B82F6',
-  accentLight: '#60A5FA',
-  accentDark: '#2563EB',
-  accentSoft: '#EFF6FF',
+  // Accent (fresh teal)
+  accent: '#0D9488',
+  accentLight: '#2DD4BF',
+  accentDark: '#0F766E',
+  accentSoft: '#ECFDF5',
 
   // Brand tonal scale (50 -> 900)
-  primary50: '#EEF2FF',
-  primary100: '#E0E7FF',
-  primary200: '#C7D2FE',
-  primary300: '#A5B4FC',
-  primary400: '#818CF8',
-  primary500: '#6366F1',
-  primary600: '#4F46E5',
-  primary700: '#4338CA',
-  primary800: '#3730A3',
-  primary900: '#312E81',
+  primary50: '#F0FDFA',
+  primary100: '#CCFBF1',
+  primary200: '#99F6E4',
+  primary300: '#5EEAD4',
+  primary400: '#2DD4BF',
+  primary500: '#14B8A6',
+  primary600: '#0D9488',
+  primary700: '#0F766E',
+  primary800: '#115E59',
+  primary900: '#064E3B',
 
   // Neutrals
   white: '#FFFFFF',
   background: '#FFFFFF',
-  surface: '#F4F6FB',
+  surface: '#F3F7F6',
   card: '#FFFFFF',
   elevated: '#FFFFFF',
-  border: '#E7E9F2',
-  outline: '#E7E9F2',
-  divider: '#EEF1F8',
+  border: '#E2ECE9',
+  outline: '#E2ECE9',
+  divider: '#EAF1EF',
 
   // Neutral tonal scale (50 -> 900)
   neutral50: '#F8FAFC',
-  neutral100: '#F1F4F9',
-  neutral200: '#E7E9F2',
-  neutral300: '#D3D8E3',
-  neutral400: '#9CA3AF',
-  neutral500: '#6B7280',
-  neutral600: '#4B5563',
-  neutral700: '#374151',
-  neutral800: '#1F2937',
-  neutral900: '#0E1730',
+  neutral100: '#F3F7F6',
+  neutral200: '#E2ECE9',
+  neutral300: '#CBD5E1',
+  neutral400: '#94A3B8',
+  neutral500: '#64748B',
+  neutral600: '#475569',
+  neutral700: '#334155',
+  neutral800: '#1E293B',
+  neutral900: '#0F172A',
 
-  // Text — AA compliant hierarchy (white bg + surface cards)
-  text: '#0E1730',
-  textSecondary: '#4B5563',
-  textMuted: '#656B78',
+  // Text — AA compliant hierarchy
+  text: '#0F172A',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
   textOnPrimary: '#FFFFFF',
-  textOnAccent: '#1E3A8A',
+  textOnAccent: '#064E3B',
 
   // Semantic
-  success: '#12B886',
-  successLight: '#D3F9EC',
-  error: '#FA5252',
-  errorLight: '#FFE3E3',
-  warning: '#FAB005',
-  warningLight: '#FFF3BF',
-  info: '#4DABF7',
-  infoLight: '#D0EBFF',
+  success: '#10B981',
+  successLight: '#D1FAE5',
+  error: '#EF4444',
+  errorLight: '#FEE2E2',
+  warning: '#F59E0B',
+  warningLight: '#FEF3C7',
+  info: '#0EA5E9',
+  infoLight: '#E0F2FE',
 
   // Status (for orders)
-  statusNew: '#3B82F6',
+  statusNew: '#0EA5E9',
   statusAccepted: '#F59E0B',
-  statusInProgress: '#4F46E5',
+  statusInProgress: '#0F766E',
   statusCompleted: '#10B981',
   statusCancelled: '#EF4444',
 
   // Map
-  mapMarker: '#2563EB',
-  mapRoute: '#4F46E5',
+  mapMarker: '#0D9488',
+  mapRoute: '#0F766E',
 } as const;
 
 export type ColorKey = keyof typeof colors;
 
 export const gradients = {
-  // Kept the key names so existing imports don't break; values are soft indigo/blue.
-  purple: ['#6366F1', '#4F46E5'] as const,
-  gold: ['#3B82F6', '#2563EB'] as const,
-  header: ['#6366F1', '#4F46E5'] as const,
+  // Unified Emerald-Teal Fintech gradients across the passenger app.
+  purple: ['#064E3B', '#0F766E', '#0D9488'] as const,
+  gold: ['#14B8A6', '#0F766E'] as const,
+  header: ['#064E3B', '#0F766E', '#0D9488'] as const,
 };

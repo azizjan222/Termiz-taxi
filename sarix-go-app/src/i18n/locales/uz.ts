@@ -24,6 +24,7 @@ export default {
     sending: 'Yuborilmoqda...',
     comingSoon: 'Tez orada',
     ok: 'OK',
+    done: 'Tayyor',
   },
   language: {
     select: 'Tilni tanlang',
@@ -291,6 +292,11 @@ export default {
     enterName: 'Ismni kiriting',
     editTitle: "Profilni to'g'rilash",
     changePhoto: "Rasmni o'zgartirish",
+    photoSheetTitle: 'Profil rasmi',
+    pickGallery: 'Galereyadan tanlash',
+    takePhoto: 'Kameradan rasmga olish',
+    cameraPermission: 'Kameraga ruxsat berilmagan',
+    quickSettingsTitle: 'Tezkor sozlamalar',
   },
   settings: {
     title: 'Sozlamalar',
@@ -530,6 +536,9 @@ export default {
   },
   history: {
     empty: "Buyurtmalar yo'q",
+    sheetTitle: 'Buyurtma tafsilotlari',
+    repeatOrder: "Yo'nalishni takrorlash",
+    viewDetails: "Batafsil ko'rish",
   },
   channels: {
     orders: 'Buyurtmalar',

@@ -6,14 +6,17 @@ import {
   FlatList,
   RefreshControl,
   TouchableOpacity,
+  Pressable,
+  Modal,
   ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { Icon } from '../../src/components/Icon';
 import { listMyOrders, type Order } from '../../src/api/orders';
+import { useOrderStore } from '../../src/store/order';
 import { useThemeStore } from '../../src/store/theme';
 import { typography, spacing, radius } from '../../src/theme';
 import type { ThemeColors } from '../../src/theme/colors-themed';
@@ -21,18 +24,19 @@ import { formatDateTime } from '../../src/utils/dateLocale';
 
 export default function HistoryScreen() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const colors = useThemeStore((s) => s.colors);
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const isDark = useThemeStore((s) => s.isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const resetOrder = useOrderStore((s) => s.reset);
+  const setOrderField = useOrderStore((s) => s.setField);
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  // Separate from `refreshing`: the first load needs its own state so the empty view isn't
-  // shown before any data has arrived.
   const [loading, setLoading] = useState(true);
-  // Distinguishes "you have no rides" from "we couldn't load your rides".
   const [loadError, setLoadError] = useState(false);
   const [activeTab, setActiveTab] = useState<'taxi' | 'parcel'>('taxi');
-  // Only the newest request may write state, so a slow first load can't overwrite the
-  // result of a pull-to-refresh the user triggered afterwards.
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const reqIdRef = useRef(0);
 
   const loadOrders = useCallback(async (isRefresh = false) => {
@@ -44,10 +48,6 @@ export default function HistoryScreen() {
       setOrders(list);
       setLoadError(false);
     } catch {
-      // This used to be silently ignored, which made a failed FIRST load land in the
-      // "no rides yet" empty state — a returning customer read that as their history
-      // having been deleted. (With the 401 zombie-session bug it happened on every
-      // request.) Now the failure is surfaced with a retry.
       if (reqId !== reqIdRef.current) return;
       setLoadError(true);
     } finally {
@@ -58,9 +58,6 @@ export default function HistoryScreen() {
     }
   }, []);
 
-  // Reload every time the tab comes into focus. Tabs stay mounted, so a plain mount-only
-  // effect meant a ride booked after the tab was first opened never appeared, and status
-  // badges stayed frozen at whatever they were on first load.
   useFocusEffect(
     useCallback(() => {
       loadOrders();
@@ -71,13 +68,50 @@ export default function HistoryScreen() {
     activeTab === 'parcel' ? o.service_type === 'parcel' : o.service_type !== 'parcel'
   );
 
-  // Guarded: an order serialized with a null price used to red-screen the whole tab.
   const formatPrice = (p: number | null | undefined) =>
     typeof p === 'number' && Number.isFinite(p)
       ? p.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
       : '—';
 
   const formatDate = (iso: string) => formatDateTime(iso);
+
+  const handleCardPress = (item: Order) => {
+    if (item.status === 'new') {
+      router.push({ pathname: '/searching', params: { orderId: item.id.toString() } });
+      return;
+    }
+    if (item.status === 'accepted' || item.status === 'in_progress') {
+      router.push(`/order/${item.id}`);
+      return;
+    }
+    setSelectedOrder(item);
+  };
+
+  const repeatOrder = (order: Order) => {
+    setSelectedOrder(null);
+    resetOrder();
+    setOrderField(
+      'serviceType',
+      order.service_type === 'parcel'
+        ? 'parcel'
+        : order.service_type === 'full_car'
+          ? 'full_car'
+          : 'taxi'
+    );
+    setOrderField('fromCity', order.from_city);
+    setOrderField('toCity', order.to_city);
+    if (order.from_address) setOrderField('fromAddress', order.from_address);
+    if (order.to_address) setOrderField('toAddress', order.to_address);
+    if (order.from_lat != null && order.from_lon != null) {
+      setOrderField('fromLat', order.from_lat);
+      setOrderField('fromLon', order.from_lon);
+    }
+    if (order.to_lat != null && order.to_lon != null) {
+      setOrderField('toLat', order.to_lat);
+      setOrderField('toLon', order.to_lon);
+    }
+    router.push('/new-order');
+  };
 
   const renderOrder = ({ item }: { item: Order }) => {
     const isParcel = item.service_type === 'parcel';
@@ -87,22 +121,24 @@ export default function HistoryScreen() {
     return (
       <TouchableOpacity
         style={styles.card}
-        onPress={() => {
-          if (item.status === 'new') {
-            router.push({ pathname: '/searching', params: { orderId: item.id.toString() } });
-          } else {
-            router.push(`/order/${item.id}`);
-          }
-        }}
+        onPress={() => handleCardPress(item)}
         activeOpacity={0.85}
       >
         <View
           style={[
             styles.iconTile,
-            { backgroundColor: isParcel ? colors.infoLight : colors.surface },
+            {
+              backgroundColor: isParcel
+                ? (isDark ? 'rgba(245, 158, 11, 0.16)' : '#FEF3C7')
+                : colors.accentSoft,
+            },
           ]}
         >
-          <Icon name={isParcel ? 'parcel' : 'taxi'} size={24} color={colors.primary} />
+          <Icon
+            name={isParcel ? 'parcel' : 'taxi'}
+            size={22}
+            color={isParcel ? (isDark ? '#FBBF24' : '#D97706') : (isDark ? '#2DD4BF' : colors.primary)}
+          />
         </View>
 
         <View style={styles.cardMiddle}>
@@ -136,7 +172,6 @@ export default function HistoryScreen() {
             </>
           )}
         </View>
-
       </TouchableOpacity>
     );
   };
@@ -147,32 +182,33 @@ export default function HistoryScreen() {
         <Text style={styles.title}>{t('profile.orderHistory')}</Text>
       </View>
 
-      <View style={styles.tabs}>
+      {/* Modern Segmented Track matching WalletHubScreen */}
+      <View style={styles.segmentedTrack}>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'taxi' && styles.tabActive]}
           onPress={() => setActiveTab('taxi')}
-          activeOpacity={0.8}
+          activeOpacity={0.85}
         >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === 'taxi' && styles.tabTextActive,
-            ]}
-          >
+          <Icon
+            name="taxi"
+            size={15}
+            color={activeTab === 'taxi' ? (isDark ? '#2DD4BF' : colors.primary) : colors.textMuted}
+          />
+          <Text style={[styles.tabText, activeTab === 'taxi' && styles.tabTextActive]}>
             {t('home.orderTaxi')}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'parcel' && styles.tabActive]}
           onPress={() => setActiveTab('parcel')}
-          activeOpacity={0.8}
+          activeOpacity={0.85}
         >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === 'parcel' && styles.tabTextActive,
-            ]}
-          >
+          <Icon
+            name="parcel"
+            size={15}
+            color={activeTab === 'parcel' ? (isDark ? '#2DD4BF' : colors.primary) : colors.textMuted}
+          />
+          <Text style={[styles.tabText, activeTab === 'parcel' && styles.tabTextActive]}>
             {t('tariff.parcel')}
           </Text>
         </TouchableOpacity>
@@ -207,86 +243,184 @@ export default function HistoryScreen() {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => loadOrders(true)} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadOrders(true)}
+              tintColor={colors.primary}
+            />
           }
         />
       )}
+
+      {/* Floating Bottom Sheet for Past Order Quick Actions */}
+      <Modal
+        visible={selectedOrder !== null}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setSelectedOrder(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable style={styles.sheetBackdrop} onPress={() => setSelectedOrder(null)} />
+          {selectedOrder && (
+            <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+              <View style={styles.sheetHandle} />
+              <Text style={styles.sheetTitle}>{t('history.sheetTitle')}</Text>
+
+              <View style={styles.sheetSummary}>
+                <View style={styles.sheetRouteRow}>
+                  <View style={styles.sheetRouteIcon}>
+                    <Icon
+                      name={selectedOrder.service_type === 'parcel' ? 'parcel' : 'route'}
+                      size={20}
+                      color={isDark ? '#2DD4BF' : colors.primary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sheetRouteText} numberOfLines={1}>
+                      {selectedOrder.from_city} → {selectedOrder.to_city}
+                    </Text>
+                    <Text style={styles.sheetDateText}>
+                      #{selectedOrder.id} · {formatDate(selectedOrder.created_at)}
+                    </Text>
+                  </View>
+                  <View style={[styles.badge, styles[`badge_${selectedOrder.status}`]]}>
+                    <Text style={[styles.badgeText, styles[`badgeText_${selectedOrder.status}`]]}>
+                      {t(`status.${selectedOrder.status}`)}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.sheetPriceRow}>
+                  <Text style={styles.sheetPriceLabel}>{t('order.price')}</Text>
+                  <Text style={styles.sheetPriceValue}>
+                    {selectedOrder.service_type === 'parcel'
+                      ? t('order.negotiable')
+                      : `${formatPrice(selectedOrder.payable ?? selectedOrder.price)} ${t('common.currency')}`}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.sheetActions}>
+                <TouchableOpacity
+                  style={styles.sheetPrimaryBtn}
+                  onPress={() => repeatOrder(selectedOrder)}
+                  activeOpacity={0.85}
+                >
+                  <Icon name="refresh" size={18} color="#FFFFFF" />
+                  <Text style={styles.sheetPrimaryText}>{t('history.repeatOrder')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.sheetSecondaryBtn}
+                  onPress={() => {
+                    const id = selectedOrder.id;
+                    setSelectedOrder(null);
+                    router.push(`/order/${id}`);
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.sheetSecondaryText}>{t('history.viewDetails')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, isDark: boolean) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surface },
-  header: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
-  title: { ...typography.h2, color: colors.text },
-  tabs: {
+  header: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 12 },
+  title: { ...typography.h2, color: colors.text, fontWeight: '800' },
+  segmentedTrack: {
     flexDirection: 'row',
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    gap: spacing.sm,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: spacing.sm + 2,
-    alignItems: 'center',
-    borderRadius: radius.pill,
-    backgroundColor: colors.background,
+    marginHorizontal: 18,
+    marginBottom: 14,
+    padding: 4,
+    borderRadius: 16,
+    backgroundColor: isDark ? colors.card : '#E6EFEA',
     borderWidth: 1,
     borderColor: colors.border,
   },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
   tabActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+    backgroundColor: isDark ? colors.elevated : '#FFFFFF',
+    shadowColor: '#064E3B',
+    shadowOpacity: isDark ? 0.25 : 0.08,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   tabText: {
-    ...typography.caption,
+    fontSize: 13.5,
     color: colors.textSecondary,
     fontWeight: '600',
   },
-  tabTextActive: { color: colors.textOnPrimary, fontWeight: '700' },
-  list: { padding: spacing.lg, paddingTop: spacing.xs },
+  tabTextActive: {
+    color: isDark ? '#2DD4BF' : colors.primary,
+    fontWeight: '800',
+  },
+  list: { paddingHorizontal: 18, paddingTop: 2, paddingBottom: 24 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.background,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-    shadowColor: '#0E1730',
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: '#064E3B',
+    shadowOpacity: isDark ? 0.18 : 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
   iconTile: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
+    marginRight: 12,
   },
   cardMiddle: { flex: 1, marginRight: spacing.sm },
-  cardRoute: { ...typography.bodyBold, color: colors.text },
+  cardRoute: { fontSize: 15, fontWeight: '700', color: colors.text },
   cardDateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 4,
   },
   cardDateIcon: { marginRight: 4 },
-  cardDate: { ...typography.small, color: colors.textSecondary },
+  cardDate: { fontSize: 12, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   cardRight: { alignItems: 'flex-end' },
-  cardPrice: { ...typography.bodyBold, color: colors.primary, marginTop: 6 },
+  cardPrice: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: isDark ? '#2DD4BF' : colors.primary,
+    marginTop: 6,
+    fontVariant: ['tabular-nums'],
+  },
   cardPriceOriginal: {
-    ...typography.small,
+    fontSize: 11.5,
     color: colors.textMuted,
     textDecorationLine: 'line-through',
     marginTop: 1,
+    fontVariant: ['tabular-nums'],
   },
-  // Spacing only: Icon takes its size and colour from props.
   badge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: radius.pill,
   },
   badge_new: { backgroundColor: colors.infoLight },
@@ -295,7 +429,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   badge_completed: { backgroundColor: colors.successLight },
   badge_cancelled: { backgroundColor: colors.errorLight },
   badge_expired: { backgroundColor: colors.errorLight },
-  badgeText: { ...typography.small, fontWeight: '700', color: colors.text },
+  badgeText: { fontSize: 11, fontWeight: '700', color: colors.text },
   badgeText_new: { color: colors.info },
   badgeText_accepted: { color: colors.warning },
   badgeText_in_progress: { color: colors.warning },
@@ -303,13 +437,130 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   badgeText_cancelled: { color: colors.error },
   badgeText_expired: { color: colors.error },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
-  emptyText: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
+  emptyText: { ...typography.body, color: colors.textSecondary, textAlign: 'center', marginTop: 10 },
   retryBtn: {
     marginTop: spacing.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.md,
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+    borderRadius: 14,
     backgroundColor: colors.primary,
   },
-  retryBtnText: { ...typography.bodyBold, color: colors.textOnPrimary },
+  retryBtnText: { ...typography.bodyBold, color: '#FFFFFF' },
+  // Floating Bottom Sheet
+  sheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.backdrop,
+  },
+  sheetCard: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    ...typography.h3,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 14,
+  },
+  sheetSummary: {
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 14,
+    marginBottom: 16,
+  },
+  sheetRouteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
+  },
+  sheetRouteIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetRouteText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  sheetDateText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  sheetPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+  },
+  sheetPriceLabel: {
+    fontSize: 13.5,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  sheetPriceValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: isDark ? '#2DD4BF' : colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  sheetActions: {
+    gap: 10,
+  },
+  sheetPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.primary,
+    paddingVertical: 15,
+    borderRadius: 16,
+  },
+  sheetPrimaryText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  sheetSecondaryBtn: {
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sheetSecondaryText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
 });

@@ -249,7 +249,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   phoneBadge: {
     width: 46, height: 46, borderRadius: 23,
-    backgroundColor: '#E0E7FF',
+    backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
   cardLabel: { ...typography.small, color: colors.textSecondary },

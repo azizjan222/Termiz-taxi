@@ -8,64 +8,81 @@ import { Icon, type IconName } from '../../src/components/Icon';
 import { useDriverStore } from '../../src/store/driver';
 import { useThemeStore } from '../../src/store/theme';
 
-// `color` comes from tabBarActiveTintColor / tabBarInactiveTintColor. The emoji this
-// replaces could not be tinted, so the active tab was only distinguishable by its label.
-const TabIcon: React.FC<{ name: IconName; color: ColorValue }> = ({ name, color }) => (
-  <View style={styles.iconWrapper}>
-    <Icon name={name} size={24} color={color} />
+const TabIcon: React.FC<{
+  name: IconName;
+  color: ColorValue;
+  focused: boolean;
+  pillBg: string;
+}> = ({ name, color, focused, pillBg }) => (
+  <View style={[styles.iconWrapper, focused && { backgroundColor: pillBg }]}>
+    <Icon name={name} size={22} color={color} />
   </View>
 );
 
 export default function MainLayout() {
   const { t } = useTranslation();
   const colors = useThemeStore((s) => s.colors);
+  const isDark = useThemeStore((s) => s.isDark);
   const isAuthenticated = useDriverStore((s) => s.isAuthenticated);
   const isLoading = useDriverStore((s) => s.isLoading);
-  // Android 15+ forces edge-to-edge, so the system navigation bar is drawn over
-  // the app. React Navigation only adds the bottom inset for us when it controls
-  // the tab bar height — supplying an explicit `height` opts out of that, which
-  // would leave the labels tucked under the navigation bar. Add the inset here.
   const insets = useSafeAreaInsets();
 
   if (!isLoading && !isAuthenticated) {
     return <Redirect href="/login" />;
   }
 
+  const activePillBg = isDark ? 'rgba(20, 184, 166, 0.16)' : '#ECFDF5';
+  const activeColor = isDark ? '#2DD4BF' : colors.primary;
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.primary,
+        tabBarActiveTintColor: activeColor,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: {
-          backgroundColor: colors.background,
-          borderTopColor: colors.divider,
-          height: 70 + insets.bottom,
+          backgroundColor: colors.card,
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+          borderTopLeftRadius: 24,
+          borderTopRightRadius: 24,
+          height: 74 + insets.bottom,
           paddingTop: 8,
           paddingBottom: 12 + insets.bottom,
+          shadowColor: '#064E3B',
+          shadowOffset: { width: 0, height: -4 },
+          shadowOpacity: isDark ? 0.25 : 0.07,
+          shadowRadius: 14,
+          elevation: 12,
         },
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
+        tabBarLabelStyle: { fontSize: 11.5, fontWeight: '700', marginTop: 2 },
       }}
     >
       <Tabs.Screen
         name="orders"
         options={{
           title: t('home.available'),
-          tabBarIcon: ({ color }) => <TabIcon name="taxi" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name="taxi" color={color} focused={focused} pillBg={activePillBg} />
+          ),
         }}
       />
       <Tabs.Screen
         name="active"
         options={{
           title: t('home.active'),
-          tabBarIcon: ({ color }) => <TabIcon name="active" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name="active" color={color} focused={focused} pillBg={activePillBg} />
+          ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: t('profile.title'),
-          tabBarIcon: ({ color }) => <TabIcon name="profile" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name="profile" color={color} focused={focused} pillBg={activePillBg} />
+          ),
         }}
       />
     </Tabs>
@@ -73,5 +90,11 @@ export default function MainLayout() {
 }
 
 const styles = StyleSheet.create({
-  iconWrapper: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  iconWrapper: {
+    width: 48,
+    height: 32,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

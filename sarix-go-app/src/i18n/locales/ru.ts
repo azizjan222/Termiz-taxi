@@ -24,6 +24,7 @@ export default {
     sending: 'Отправка...',
     comingSoon: 'Скоро',
     ok: 'ОК',
+    done: 'Готово',
   },
   language: {
     select: 'Выберите язык',
@@ -283,6 +284,11 @@ export default {
     enterName: 'Введите имя',
     editTitle: 'Редактировать профиль',
     changePhoto: 'Изменить фото',
+    photoSheetTitle: 'Фото профиля',
+    pickGallery: 'Выбрать из галереи',
+    takePhoto: 'Сделать фото камерой',
+    cameraPermission: 'Нет доступа к камере',
+    quickSettingsTitle: 'Быстрые настройки',
   },
   settings: {
     title: 'Настройки',
@@ -516,6 +522,9 @@ export default {
   },
   history: {
     empty: 'Заказов нет',
+    sheetTitle: 'Детали заказа',
+    repeatOrder: 'Повторить маршрут',
+    viewDetails: 'Подробнее',
   },
   channels: {
     orders: 'Заказы',

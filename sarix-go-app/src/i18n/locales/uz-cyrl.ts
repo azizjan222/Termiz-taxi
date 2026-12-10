@@ -24,6 +24,7 @@ export default {
     sending: 'Юборилмоқда...',
     comingSoon: 'Тез орада',
     ok: 'OK',
+    done: 'Тайёр',
   },
   language: {
     select: 'Тилни танланг',
@@ -283,6 +284,11 @@ export default {
     enterName: 'Исмни киритинг',
     editTitle: 'Профилни тўғрилаш',
     changePhoto: 'Расмни ўзгартириш',
+    photoSheetTitle: 'Профил расми',
+    pickGallery: 'Галереядан танлаш',
+    takePhoto: 'Камерадан расмга олиш',
+    cameraPermission: 'Камерага рухсат берилмаган',
+    quickSettingsTitle: 'Тезкор созламалар',
   },
   settings: {
     title: 'Созламалар',
@@ -516,6 +522,9 @@ export default {
   },
   history: {
     empty: 'Буюртмалар йўқ',
+    sheetTitle: 'Буюртма тафсилотлари',
+    repeatOrder: 'Йўналишни такрорлаш',
+    viewDetails: 'Батафсил кўриш',
   },
   channels: {
     orders: 'Буюртмалар',

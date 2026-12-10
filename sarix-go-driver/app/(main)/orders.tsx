@@ -674,8 +674,8 @@ export default function OrdersScreen() {
           <View style={styles.extrasBlock}>
             <View style={[styles.extrasRow, { marginTop: 0 }]}>
               {item.corridor_match === 'transit' && (
-                <View style={[styles.extraTag, { backgroundColor: '#DBEAFE', borderColor: '#3B82F6' }]}>
-                  <Text style={[styles.extraTagText, { color: '#1D4ED8' }]}>
+                <View style={[styles.extraTag, { backgroundColor: colors.accentSoft, borderColor: colors.primary }]}>
+                  <Text style={[styles.extraTagText, { color: colors.primary }]}>
                     🛣 {t('order.corridorTransitBadge')}
                   </Text>
                 </View>
@@ -1546,8 +1546,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.background,
   },
   transitToggleActive: {
-    backgroundColor: '#DBEAFE',
-    borderColor: '#3B82F6',
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.primary,
   },
   transitToggleText: {
     ...typography.small,
@@ -1555,7 +1555,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   transitToggleTextActive: {
-    color: '#1D4ED8',
+    color: colors.primary,
   },
   returnTripBtn: {
     paddingHorizontal: spacing.sm + 2,

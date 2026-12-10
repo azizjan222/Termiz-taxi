@@ -61,8 +61,8 @@ const GUIDE_STEPS: GuideStep[] = [
   {
     n: 4,
     icon: 'route',
-    tint: '#E0E7FF',
-    iconColor: '#4F46E5',
+    tint: '#CCFBF1',
+    iconColor: '#0F766E',
     titleKey: 'guide.step4Title',
     bodyKey: 'guide.step4Body',
     tipKey: 'guide.step4Tip',
