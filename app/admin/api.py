@@ -2005,7 +2005,11 @@ def _payments_payload(status_filter: str, page: int, per_page: int) -> dict:
                     not bool(d.first_payment_bonus_granted) if d else False
                 ),
                 "provider": p.provider,
-                "amount": p.amount or 0,
+                "amount": (
+                    0
+                    if (p.status == "pending" and int(p.amount or 0) < config.TOPUP_MIN_AMOUNT)
+                    else (p.amount or 0)
+                ),
                 "bonus_amount": p.bonus_amount or 0,
                 "status": p.status,
                 "has_receipt": bool(p.photo_file_id),
@@ -2053,6 +2057,16 @@ def _approve_payment_in_db(payment_id: int, ip, user_agent) -> dict:
             return {
                 "body": {"error": f"To'lov allaqachon qayta ishlangan: {payment.status}"},
                 "status": 409,
+            }
+        if int(payment.amount or 0) < config.TOPUP_MIN_AMOUNT:
+            return {
+                "body": {
+                    "error": (
+                        "Chek summasi aniqlanmagan. Telegram bot orqali "
+                        "«Summani kiritib tasdiqlash» tugmasidan tasdiqlang."
+                    )
+                },
+                "status": 400,
             }
         provider = payment.provider
 
@@ -2129,7 +2143,11 @@ def _reject_payment_in_db(payment_id: int, ip, user_agent) -> dict:
             session.query(Payment)
             .filter_by(id=payment_id, status="pending")
             .update(
-                {"status": "rejected", "processed_at": datetime.utcnow()},
+                {
+                    "status": "rejected",
+                    "processed_at": datetime.utcnow(),
+                    "receipt_sha256": None,
+                },
                 synchronize_session=False,
             )
         )

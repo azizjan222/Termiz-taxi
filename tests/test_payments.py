@@ -207,3 +207,102 @@ def test_receipt_verifier_auto_approve_enforces_strict_guards():
     assert "&lt;b&gt;Evil&lt;/b&gt;" in note
 
 
+def test_unknown_amount_sentinel_cannot_be_credited_without_override(db):
+    from app.api.payments import PENDING_UNKNOWN_AMOUNT
+
+    driver = _driver(db, telegram_id=7011)
+    payment = _payment(db, driver, amount=PENDING_UNKNOWN_AMOUNT, receipt="d" * 64)
+
+    # Without an explicit admin override amount, sentinel (1 so'm) must NEVER be credited.
+    assert credit_driver_payment(db, payment) is None
+    db.expire_all()
+    assert db.query(Payment).filter_by(id=payment.id).one().status == "pending"
+    assert db.query(Driver).filter_by(id=driver.id).one().balance == 0
+
+    # Once admin supplies the actual amount from the receipt, it credits cleanly.
+    credited = credit_driver_payment(db, payment, override_amount=10_000)
+    db.commit()
+    assert credited is not None
+    amount, bonus, credited_driver = credited
+    assert amount == 10_000
+    assert bonus == 0
+    assert credited_driver.balance == 10_000
+    assert db.query(Payment).filter_by(id=payment.id).one().amount == 10_000
+
+
+async def test_screenshot_only_topup_without_ocr_does_not_fail_as_duplicate(db, monkeypatch, tmp_path):
+    """Regression test: when a driver uploads a receipt screenshot without typing an amount
+    and Vision OCR returns None, the DB CHECK (amount > 0) constraint must NOT trigger an
+    IntegrityError misclassified as 409 duplicate_receipt. Also verifies that a rejected
+    receipt can be resubmitted cleanly while a live pending receipt still returns 409."""
+    from aiohttp import MultipartWriter
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from app.api import payments as payments_api
+    from app.api.auth import create_token
+
+    driver = _driver(db, telegram_id=7012)
+    token = create_token("driver", driver.id)
+
+    monkeypatch.setattr(payments_api, "TOPUP_UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(payments_api, "verify_receipt_image", lambda **kwargs: _async_none())
+    monkeypatch.setattr(config, "ADMIN_ID", 999999)
+
+    sent_photos = []
+
+    class FakeBot:
+        async def send_photo(self, chat_id, photo, caption="", reply_markup=None, parse_mode=None):
+            sent_photos.append({"chat_id": chat_id, "caption": caption})
+
+    app = create_app()
+    app["bot"] = FakeBot()
+
+    # Valid minimal 1x1 PNG bytes
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+    async def _post_receipt(client, img_bytes):
+        with MultipartWriter("form-data") as mp:
+            part = mp.append(img_bytes, {"Content-Type": "image/png"})
+            part.set_content_disposition("form-data", name="file", filename="receipt.png")
+            return await client.post(
+                "/api/driver/payments/topup",
+                data=mp,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+    async with TestClient(TestServer(app)) as client:
+        # 1. Fresh screenshot without amount & without OCR must succeed (200), never 409!
+        resp1 = await _post_receipt(client, png_bytes)
+        body1 = await resp1.json()
+        assert resp1.status == 200, body1
+        assert body1["success"] is True
+        assert body1["amount"] == 0
+        assert body1["status"] == "pending"
+        assert len(sent_photos) == 1
+
+        # 2. Same screenshot while still pending MUST return 409 duplicate_receipt.
+        resp2 = await _post_receipt(client, png_bytes)
+        body2 = await resp2.json()
+        assert resp2.status == 409, body2
+        assert body2["code"] == "duplicate_receipt"
+
+        # 3. Simulate admin rejecting that payment (even if an older code path left receipt_sha256 set).
+        db.query(Payment).filter_by(id=body1["payment_id"]).update({"status": "rejected"})
+        db.commit()
+
+        # 4. Resubmitting the rejected receipt MUST now succeed cleanly (200).
+        resp3 = await _post_receipt(client, png_bytes)
+        body3 = await resp3.json()
+        assert resp3.status == 200, body3
+        assert body3["success"] is True
+
+
+async def _async_none():
+    return None
+
+
+

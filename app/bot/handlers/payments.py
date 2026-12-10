@@ -327,7 +327,7 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if approve:
             requested_amount = int(payment.amount or 0)
-            if override_amount is None and requested_amount <= 0:
+            if override_amount is None and requested_amount < config.TOPUP_MIN_AMOUNT:
                 await query.message.reply_text(
                     "⚠️ Chek summasi aniqlanmagan. Avval «✏️ Summani kiritib tasdiqlash» tugmasini bosing."
                 )
@@ -360,7 +360,11 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 pass
             extra = f" (+50% bonus: {money(bonus)} so'm)" if bonus else ""
-            if override_amount is not None and override_amount != requested_amount:
+            if (
+                override_amount is not None
+                and override_amount != requested_amount
+                and requested_amount >= config.TOPUP_MIN_AMOUNT
+            ):
                 await _safe_caption(
                     query,
                     f"✅ Tasdiqlandi (tuzatildi: +{money(amount)} so'm{extra} — avval {money(requested_amount)} so'm so'ralgan)",
@@ -372,7 +376,11 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
             claimed = session.query(Payment).filter_by(
                 id=payment_id, provider="manual_app", status="pending"
             ).update(
-                {"status": "rejected", "processed_at": datetime.utcnow()},
+                {
+                    "status": "rejected",
+                    "processed_at": datetime.utcnow(),
+                    "receipt_sha256": None,
+                },
                 synchronize_session=False,
             )
             if claimed != 1:
@@ -452,7 +460,7 @@ async def start_edit_payment_amount(update: Update, context: ContextTypes.DEFAUL
         }
     amount_hint = (
         f"Aniqlangan summa: <b>{money(requested_amount)} so'm</b>\n\n"
-        if requested_amount > 0
+        if requested_amount >= config.TOPUP_MIN_AMOUNT
         else "Chek summasi avtomatik aniqlanmadi.\n\n"
     )
     await query.message.reply_text(

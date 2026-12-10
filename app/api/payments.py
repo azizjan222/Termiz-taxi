@@ -96,6 +96,10 @@ def credit_driver_payment(session, payment: Payment, override_amount: int | None
             return None
         if override_amount < config.TOPUP_MIN_AMOUNT or override_amount > config.TOPUP_MAX_AMOUNT:
             return None
+    else:
+        existing_amount = int(payment.amount or 0)
+        if existing_amount < config.TOPUP_MIN_AMOUNT or existing_amount > config.TOPUP_MAX_AMOUNT:
+            return None
 
     # NOTE on transaction ownership: this helper does NOT own `session`, so it must not
     # roll it back. It used to call session.rollback() on the "already claimed" and
@@ -153,7 +157,11 @@ def credit_driver_payment(session, payment: Payment, override_amount: int | None
     payment.processed_at = datetime.utcnow()
     adjusted_suffix = (
         f"; adjusted_from={original_amount}"
-        if (override_amount is not None and override_amount != original_amount)
+        if (
+            override_amount is not None
+            and override_amount != original_amount
+            and original_amount >= config.TOPUP_MIN_AMOUNT
+        )
         else ""
     )
     session.add(BalanceTransaction(
@@ -1087,7 +1095,11 @@ def cleanup_expired_pending_payments(now: datetime | None = None) -> int:
             Payment.status == "pending",
             Payment.created_at <= cutoff,
         ).update(
-            {Payment.status: "cancelled", Payment.processed_at: now},
+            {
+                Payment.status: "cancelled",
+                Payment.processed_at: now,
+                Payment.receipt_sha256: None,
+            },
             synchronize_session=False,
         )
         claimed_payments = session.query(Payment).filter(
@@ -1134,6 +1146,11 @@ APP_TOPUP_OK_PREFIX = "apppay_ok_"
 APP_TOPUP_NO_PREFIX = "apppay_no_"
 APP_TOPUP_EDIT_PREFIX = "apppay_edit_"
 APP_TOPUP_AMT_PREFIX = "apppay_amt_"
+# Sentinel persisted in Payment.amount when a driver submits a screenshot-only top-up
+# and OCR could not determine the amount yet. Satisfies DB CHECK (amount > 0) across
+# existing SQLite and PostgreSQL deployments while staying strictly below TOPUP_MIN_AMOUNT
+# so it can never be auto-approved or credited without an explicit admin amount.
+PENDING_UNKNOWN_AMOUNT = 1
 
 
 @require_driver
@@ -1388,11 +1405,20 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             if recent_auto_count >= MAX_AI_AUTO_TOPUPS_PER_DAY:
                 ai_eligible = False
 
+        # Release receipt_sha256 on previously rejected/cancelled rows so a driver can
+        # legitimately resubmit a receipt that was rejected or expired earlier without
+        # colliding with the full-table unique index uq_payment_receipt_sha256.
+        session.query(Payment).filter(
+            Payment.receipt_sha256 == receipt_sha256,
+            Payment.status.in_(["rejected", "cancelled"]),
+        ).update({Payment.receipt_sha256: None}, synchronize_session=False)
+
+        db_amount = effective_amount if effective_amount > 0 else PENDING_UNKNOWN_AMOUNT
         payment = Payment(
             driver_id=driver.id,
             provider="manual_app",
             provider_transaction_id=tx_ref_key if ai_eligible else None,
-            amount=effective_amount,
+            amount=db_amount,
             status="pending",
             photo_file_id=stored_path,
             receipt_sha256=receipt_sha256,
@@ -1400,12 +1426,23 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
         session.add(payment)
         try:
             session.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             session.rollback()
             file_path.unlink(missing_ok=True)
+            err_lower = str(exc).lower()
+            is_dup = any(
+                token in err_lower
+                for token in ("receipt_sha256", "provider_transaction", "uq_payment", "unique")
+            )
+            if is_dup:
+                return web.json_response(
+                    {"error": "Bu to'lov cheki avval yuborilgan", "code": "duplicate_receipt"},
+                    status=409,
+                )
+            logger.exception("topup commit IntegrityError for driver=%s: %s", driver.id, exc)
             return web.json_response(
-                {"error": "Bu to'lov cheki avval yuborilgan", "code": "duplicate_receipt"},
-                status=409,
+                {"error": "To'lovni saqlashda xatolik yuz berdi. Qayta urinib ko'ring."},
+                status=500,
             )
         session.refresh(payment)
         payment_id = payment.id
@@ -1679,7 +1716,11 @@ async def list_driver_payments(request: web.Request) -> web.Response:
         payments_out = [
             {
                 "id": p.id,
-                "amount": int(p.amount or 0),
+                "amount": (
+                    0
+                    if (p.status == "pending" and int(p.amount or 0) < config.TOPUP_MIN_AMOUNT)
+                    else int(p.amount or 0)
+                ),
                 "bonus_amount": int(p.bonus_amount or 0),
                 "provider": p.provider or "manual_app",
                 "status": p.status or "pending",
