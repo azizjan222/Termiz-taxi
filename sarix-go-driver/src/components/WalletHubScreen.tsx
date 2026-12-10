@@ -6,6 +6,7 @@ import {
   ScrollView,
   FlatList,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   Alert,
   Linking,
   TextInput,
@@ -15,14 +16,15 @@ import {
   Image,
   ActivityIndicator,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useTranslation } from 'react-i18next';
 
 import { Icon, IconText, type IconName } from './Icon';
-import { Button } from './Button';
 import {
   listMethods,
   createAtmosPayment,
@@ -59,15 +61,15 @@ const METHOD_ICONS: Record<PaymentMethod['id'], IconName> = {
   atmos: 'wallet',
 };
 
-const METHOD_COLORS: Record<PaymentMethod['id'], string> = {
-  card: '#2563EB',
-  atmos: '#6C3CE9',
-};
-
 interface QuickPayApp {
   id: 'click' | 'payme' | 'uzum';
   label: string;
-  accent: string;
+  accentLight: string;
+  accentDark: string;
+  bgLight: string;
+  bgDark: string;
+  borderLight: string;
+  borderDark: string;
   launchUrls: readonly string[];
 }
 
@@ -75,7 +77,12 @@ const QUICK_PAY_APPS: readonly QuickPayApp[] = [
   {
     id: 'click',
     label: 'Click',
-    accent: '#00AEEF',
+    accentLight: '#0284C7',
+    accentDark: '#38BDF8',
+    bgLight: '#F0F9FF',
+    bgDark: 'rgba(56, 189, 248, 0.14)',
+    borderLight: '#BAE6FD',
+    borderDark: 'rgba(56, 189, 248, 0.28)',
     launchUrls: [
       'clickuz://',
       'market://details?id=air.com.ssdsoftwaresolutions.clickuz',
@@ -85,7 +92,12 @@ const QUICK_PAY_APPS: readonly QuickPayApp[] = [
   {
     id: 'payme',
     label: 'Payme',
-    accent: '#00B6B6',
+    accentLight: '#0F766E',
+    accentDark: '#2DD4BF',
+    bgLight: '#F0FDFA',
+    bgDark: 'rgba(45, 212, 191, 0.14)',
+    borderLight: '#99F6E4',
+    borderDark: 'rgba(45, 212, 191, 0.28)',
     launchUrls: [
       'payme://',
       'https://payme.uz/openapp',
@@ -96,7 +108,12 @@ const QUICK_PAY_APPS: readonly QuickPayApp[] = [
   {
     id: 'uzum',
     label: 'Uzum Bank',
-    accent: '#7000FF',
+    accentLight: '#6D28D9',
+    accentDark: '#A78BFA',
+    bgLight: '#F5F3FF',
+    bgDark: 'rgba(167, 139, 250, 0.14)',
+    borderLight: '#DDD6FE',
+    borderDark: 'rgba(167, 139, 250, 0.28)',
     launchUrls: [
       'uzumbank://',
       'apelsin://',
@@ -185,7 +202,15 @@ interface WalletHubScreenProps {
 export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) {
   const { t } = useTranslation();
   const colors = useThemeStore((s) => s.colors);
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const isDark = useThemeStore((s) => s.isDark);
+  const accent = isDark ? '#14B8A6' : '#0F766E';
+  const accentSoft = isDark ? 'rgba(20, 184, 166, 0.16)' : '#ECFDF5';
+  const accentBorder = isDark ? 'rgba(45, 212, 191, 0.34)' : '#99F6E4';
+  const styles = useMemo(
+    () => createStyles(colors, isDark, accent, accentSoft, accentBorder),
+    [colors, isDark, accent, accentSoft, accentBorder]
+  );
+
   const driver = useDriverStore((s) => s.driver);
   const loadDriver = useDriverStore((s) => s.loadDriver);
 
@@ -202,6 +227,11 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
   const [screenshot, setScreenshot] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
+
+  // --- Floating Bottom Sheets ---
+  const [methodSheetOpen, setMethodSheetOpen] = useState(false);
+  const [receiptSheetOpen, setReceiptSheetOpen] = useState(false);
+  const [selectedPayment, setSelectedPayment] = useState<DriverPaymentItem | null>(null);
 
   // --- Payments history state ---
   const [payments, setPayments] = useState<DriverPaymentItem[]>([]);
@@ -231,6 +261,8 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef(false);
   const lastAtmosPaymentIdRef = useRef<number | null>(null);
+  const paymentsLoadedRef = useRef(false);
+  const ledgerLoadedRef = useRef(false);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -268,9 +300,6 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
       if (aliveRef.current) setMethodsLoading(false);
     }
   }, []);
-
-  const paymentsLoadedRef = useRef(false);
-  const ledgerLoadedRef = useRef(false);
 
   const loadPayments = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setPaymentsLoading(true);
@@ -364,6 +393,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
   }, [lastEvent, loadDriver, loadLedger, loadPayments]);
 
   const cardMethod = methods.find((m) => m.id === 'card');
+  const activeMethodObj = methods.find((m) => m.id === selectedMethod) || cardMethod;
   const cardReady = Boolean(cardMethod?.card_number);
   const minBalance = driver?.min_balance ?? MIN_BALANCE_FALLBACK;
   const currentBalance = driver?.balance ?? ledgerBalance ?? 0;
@@ -382,7 +412,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
     copyTimerRef.current = setTimeout(() => {
       if (aliveRef.current) setCopiedToast(false);
       copyTimerRef.current = null;
-    }, 2600);
+    }, 2400);
   };
 
   const copyCard = async () => {
@@ -420,15 +450,43 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
     }
   };
 
-  const pickScreenshot = async () => {
+  const pickFromGallery = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.8,
+        quality: 0.82,
         allowsEditing: false,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setScreenshot(result.assets[0].uri);
+        setReceiptSheetOpen(true);
+      }
+    } catch (e: any) {
+      const reason = e?.message || String(e);
+      Alert.alert(t('topUp.errImagePick'), reason);
+    }
+  };
+
+  const pickFromCamera = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        if (!perm.canAskAgain) {
+          Alert.alert(t('docs.permTitle'), t('docs.permDeniedBody'), [
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('docs.openSettings'), onPress: () => Linking.openSettings().catch(() => {}) },
+          ]);
+        }
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.82,
+        allowsEditing: false,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setScreenshot(result.assets[0].uri);
+        setReceiptSheetOpen(true);
       }
     } catch (e: any) {
       const reason = e?.message || String(e);
@@ -442,7 +500,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
       return;
     }
     if (!screenshot) {
-      Alert.alert(t('topUp.needScreenshot'), t('topUp.needScreenshotBody'));
+      setReceiptSheetOpen(true);
       return;
     }
     const shotUri = screenshot;
@@ -450,7 +508,10 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
     try {
       const res = await submitTopupScreenshot(shotUri);
       await Promise.all([loadDriver(), loadPayments(true), loadLedger(true)]);
-      if (aliveRef.current) setScreenshot(null);
+      if (aliveRef.current) {
+        setScreenshot(null);
+        setReceiptSheetOpen(false);
+      }
       if (!focusedRef.current) return;
 
       const detected =
@@ -492,6 +553,10 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
 
   const handleTopUp = async () => {
     if (inFlightRef.current) return;
+    if (selectedMethod === 'card' && !screenshot) {
+      setReceiptSheetOpen(true);
+      return;
+    }
     inFlightRef.current = true;
     try {
       if (selectedMethod === 'card') {
@@ -591,8 +656,8 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
     if (status === 'approved') {
       return {
         label: t('paymentHistory.statusApproved'),
-        color: colors.success,
-        bg: colors.successLight,
+        color: isDark ? '#34D399' : '#059669',
+        bg: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
         icon: 'accepted' as IconName,
       };
     }
@@ -602,136 +667,83 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
           status === 'cancelled'
             ? t('paymentHistory.statusCancelled')
             : t('paymentHistory.statusRejected'),
-        color: colors.error,
-        bg: colors.errorLight,
+        color: isDark ? '#F87171' : '#DC2626',
+        bg: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
         icon: 'cancelled' as IconName,
       };
     }
     return {
       label: t('paymentHistory.statusPending'),
-      color: '#D97706',
-      bg: '#FEF3C7',
+      color: isDark ? '#FBBF24' : '#B45309',
+      bg: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
       icon: 'clock' as IconName,
     };
   };
 
-  const renderMethod = (method: PaymentMethod) => {
-    const isSelected = selectedMethod === method.id;
-    const methodColor = METHOD_COLORS[method.id] ?? colors.primary;
-    return (
-      <TouchableOpacity
-        key={method.id}
-        style={[
-          styles.methodCard,
-          isSelected && styles.methodCardSelected,
-          method.disabled && styles.methodCardDisabled,
-        ]}
-        onPress={() => {
-          if (method.disabled) return;
-          userPickedMethodRef.current = true;
-          setSelectedMethod(method.id);
-        }}
-        activeOpacity={0.85}
-        disabled={method.disabled}
-        accessibilityRole="button"
-        accessibilityLabel={method.name}
-        accessibilityState={{ selected: isSelected, disabled: Boolean(method.disabled) }}
-      >
-        <View style={[styles.methodIcon, isSelected && styles.methodIconSelected]}>
-          <Icon
-            name={METHOD_ICONS[method.id] ?? 'card'}
-            size={20}
-            color={isSelected ? colors.primary : methodColor}
-          />
-        </View>
-        <View style={styles.methodInfo}>
-          <View style={styles.methodNameRow}>
-            <Text style={styles.methodName} numberOfLines={1}>
-              {method.name}
-              {method.disabled && ` ${t('topUp.comingSoon')}`}
-            </Text>
-            {method.instant && !method.disabled && (
-              <View style={styles.instantBadge}>
-                <Icon name="payout" size={11} color="#047857" />
-                <Text style={styles.instantBadgeText}>{t('topUp.instantBadge')}</Text>
-              </View>
-            )}
-          </View>
-          <Text style={styles.methodDesc} numberOfLines={2}>
-            {method.description}
-          </Text>
-        </View>
-        <View style={[styles.radio, isSelected && styles.radioSelected]}>
-          {isSelected && <View style={styles.radioInner} />}
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
   const renderPaymentItem = ({ item }: { item: DriverPaymentItem }) => {
     const meta = getPaymentStatusMeta(item.status);
-    const totalCredited = item.amount + (item.bonus_amount || 0);
     const hasAmount = item.amount > 0;
     return (
-      <View style={styles.listCard}>
-        <View style={styles.cardTopRow}>
-          <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
-            <Icon name={providerIcon(item.provider)} size={20} color={meta.color} />
-          </View>
-          <View style={styles.cardMiddle}>
-            <Text style={styles.providerTitle} numberOfLines={1}>
-              {t(providerLabelKey(item.provider))} · #{item.id}
+      <TouchableOpacity
+        style={styles.listRow}
+        onPress={() => setSelectedPayment(item)}
+        activeOpacity={0.78}
+        accessibilityRole="button"
+      >
+        <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
+          <Icon name={providerIcon(item.provider)} size={20} color={meta.color} />
+        </View>
+        <View style={styles.cardMiddle}>
+          <Text style={styles.providerTitle} numberOfLines={1}>
+            {t(providerLabelKey(item.provider))} · #{item.id}
+          </Text>
+          <View style={styles.metaLine}>
+            <Icon name={meta.icon} size={12} color={meta.color} />
+            <Text style={[styles.metaStatusText, { color: meta.color }]} numberOfLines={1}>
+              {meta.label}
             </Text>
-            <Text style={styles.dateText}>{formatDateTime(item.created_at)}</Text>
-          </View>
-          <View style={styles.amountCol}>
-            <Text
-              style={[
-                styles.amountText,
-                {
-                  color: !hasAmount
-                    ? '#D97706'
-                    : item.status === 'approved'
-                    ? colors.success
-                    : item.status === 'rejected' || item.status === 'cancelled'
-                    ? colors.textMuted
-                    : colors.text,
-                },
-              ]}
-            >
-              {!hasAmount
-                ? t('paymentHistory.amountPending')
-                : `${item.status === 'approved' ? '+' : ''}${formatAmount(item.amount)} ${t('more.currency')}`}
+            <Text style={styles.metaDot}>·</Text>
+            <Text style={styles.dateText} numberOfLines={1}>
+              {formatDateTime(item.created_at)}
             </Text>
-            {item.bonus_amount > 0 && item.status === 'approved' && (
-              <Text style={styles.bonusText}>
-                +{formatAmount(item.bonus_amount)} {t('paymentHistory.bonusShort')}
-              </Text>
-            )}
           </View>
         </View>
-
-        <View style={styles.cardBottomRow}>
-          <View style={[styles.statusBadge, { backgroundColor: meta.bg }]}>
-            <Icon name={meta.icon} size={13} color={meta.color} />
-            <Text style={[styles.statusBadgeText, { color: meta.color }]}>{meta.label}</Text>
-          </View>
-          {item.processed_at ? (
-            <Text style={styles.processedText}>
-              {t('paymentHistory.processedAt', { time: formatDateTime(item.processed_at) })}
+        <View style={styles.amountCol}>
+          <Text
+            style={[
+              styles.amountText,
+              {
+                color: !hasAmount
+                  ? meta.color
+                  : item.status === 'approved'
+                  ? isDark
+                    ? '#34D399'
+                    : '#059669'
+                  : item.status === 'rejected' || item.status === 'cancelled'
+                  ? colors.textMuted
+                  : colors.text,
+              },
+            ]}
+          >
+            {!hasAmount
+              ? t('paymentHistory.amountPending')
+              : `${item.status === 'approved' ? '+' : ''}${formatAmount(item.amount)} ${t('more.currency')}`}
+          </Text>
+          {item.bonus_amount > 0 && item.status === 'approved' && (
+            <Text style={styles.bonusText}>
+              +{formatAmount(item.bonus_amount)} {t('paymentHistory.bonusShort')}
             </Text>
-          ) : item.status === 'approved' && item.bonus_amount > 0 ? (
-            <Text style={styles.processedText}>
-              {t('paymentHistory.totalLabel', { amount: formatAmount(totalCredited) })}
-            </Text>
-          ) : null}
+          )}
         </View>
-      </View>
+        <Icon name="chevronRight" size={18} color={colors.textMuted} />
+      </TouchableOpacity>
     );
   };
 
   const renderLedgerItem = ({ item }: { item: BalanceLedgerItem }) => {
     const isCredit = item.amount > 0;
+    const creditColor = isDark ? '#34D399' : '#059669';
+    const debitColor = isDark ? '#F87171' : '#DC2626';
     const refLabel =
       item.reference_type === 'order' && item.reference_id ? `#${item.reference_id}` : null;
     return (
@@ -739,13 +751,21 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
         <View
           style={[
             styles.txIconWrap,
-            { backgroundColor: isCredit ? colors.successLight : colors.errorLight },
+            {
+              backgroundColor: isCredit
+                ? isDark
+                  ? 'rgba(16, 185, 129, 0.16)'
+                  : '#ECFDF5'
+                : isDark
+                ? 'rgba(239, 68, 68, 0.16)'
+                : '#FEF2F2',
+            },
           ]}
         >
           <Icon
             name={sourceIcon(item.source, item.amount)}
             size={18}
-            color={isCredit ? colors.success : colors.error}
+            color={isCredit ? creditColor : debitColor}
           />
         </View>
         <View style={styles.txMiddle}>
@@ -761,7 +781,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
           <Text style={styles.txDate}>{formatDateTime(item.created_at)}</Text>
         </View>
         <View style={styles.txRight}>
-          <Text style={[styles.txAmount, { color: isCredit ? colors.success : colors.error }]}>
+          <Text style={[styles.txAmount, { color: isCredit ? creditColor : debitColor }]}>
             {isCredit ? '+' : ''}
             {formatAmount(item.amount)} {t('more.currency')}
           </Text>
@@ -776,58 +796,97 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
   };
 
   const busy = submitting || atmosLoading;
+  const heroGradient: readonly [string, string, string] = isDark
+    ? ['#042F2E', '#0F4C4A', '#115E59']
+    : ['#064E3B', '#0F766E', '#0D9488'];
+  const bankCardGradient: readonly [string, string, string] = isDark
+    ? ['#111827', '#1E293B', '#134E4A']
+    : ['#0F172A', '#1E293B', '#115E59'];
+
+  const footerCtaDisabled =
+    selectedMethod === 'card'
+      ? submitting || !cardReady
+      : getActualAmount() < MIN_AMOUNT || getActualAmount() > MAX_AMOUNT || atmosLoading;
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      {/* Unified Header */}
+      {/* Compact Header */}
       <View style={styles.header}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.headerBtn}
           disabled={busy}
+          activeOpacity={0.75}
+          accessibilityRole="button"
         >
-          <Icon name="back" size={24} color={busy ? colors.textMuted : colors.primary} />
+          <Icon name="back" size={22} color={busy ? colors.textMuted : colors.text} />
         </TouchableOpacity>
-        <Text style={styles.title}>{t('walletHub.title')}</Text>
+        <Text style={styles.title} numberOfLines={1}>
+          {t('walletHub.title')}
+        </Text>
         <TouchableOpacity
           onPress={handleHeaderRefresh}
           style={styles.headerBtn}
           disabled={busy}
+          activeOpacity={0.75}
           accessibilityRole="button"
           accessibilityLabel={t('common.retry')}
         >
-          <Icon name="refresh" size={21} color={busy ? colors.textMuted : colors.primary} />
+          <Icon name="refresh" size={20} color={busy ? colors.textMuted : accent} />
         </TouchableOpacity>
       </View>
 
-      {/* Shared Balance Card + 3-Tab Switcher */}
+      {/* Emerald Fintech Hero Card + Segmented Tabs */}
       <View style={styles.topBand}>
-        <View style={styles.balanceCard}>
+        <LinearGradient
+          colors={heroGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.balanceCard}
+        >
+          {/* Subtle decorative rings */}
+          <View style={styles.heroGlowRing} pointerEvents="none" />
+          <View style={styles.heroGlowRingInner} pointerEvents="none" />
+
           <View style={styles.balanceTopRow}>
-            <View style={styles.balanceIconWrap}>
-              <Icon name="money" size={22} color="#F5B800" />
-            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.balanceLabel}>{t('topUp.currentBalance')}</Text>
-              <Text style={styles.balanceValue}>
+              <Text
+                style={styles.balanceValue}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
                 {formatAmount(currentBalance)} {t('more.currency')}
               </Text>
             </View>
+            <View style={styles.balanceIconWrap}>
+              <Icon name="wallet" size={22} color="#FDE68A" />
+            </View>
           </View>
+
           {currentBalance < minBalance && (
             <View style={styles.balanceWarningWrap}>
-              <Text style={styles.balanceWarning}>
+              <Icon name="warning" size={14} color="#FDE68A" />
+              <Text style={styles.balanceWarning} numberOfLines={2}>
                 {t('topUp.minBalanceHint', { min: formatAmount(minBalance) })}
               </Text>
             </View>
           )}
-        </View>
+        </LinearGradient>
 
+        {/* Clean 3-Tab Segmented Switcher */}
         <View style={styles.tabBar}>
           {(
             [
               { key: 'topup', label: t('walletHub.tabTopUp') },
-              { key: 'payments', label: t('walletHub.tabPayments') },
+              {
+                key: 'payments',
+                label:
+                  paymentsSummary.pending_count > 0
+                    ? `${t('walletHub.tabPayments')} · ${paymentsSummary.pending_count}`
+                    : t('walletHub.tabPayments'),
+              },
               { key: 'ledger', label: t('walletHub.tabLedger') },
             ] as const
           ).map((tab) => {
@@ -853,7 +912,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
         </View>
       </View>
 
-      {/* TAB 1: TOP-UP (Screenshot-only for card transfers — NO top amount input!) */}
+      {/* TAB 1: TOP-UP */}
       {activeTab === 'topup' && (
         <KeyboardAvoidingView
           style={{ flex: 1 }}
@@ -864,28 +923,46 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {/* Payment methods selector (shown when Atmos or multiple methods exist) */}
-            {(methods.length > 1 || methodsLoading || methodsError) && (
-              <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>{t('topUp.paymentType')}</Text>
-                {methodsLoading && methods.length === 0 ? (
-                  <Text style={styles.methodsNotice}>{t('topUp.loadingMethods')}</Text>
-                ) : methodsError ? (
-                  <View style={styles.methodsErrorBox}>
-                    <Text style={styles.methodsErrorText}>{t('topUp.errMethodsLoad')}</Text>
-                    <TouchableOpacity onPress={fetchMethods} disabled={methodsLoading}>
-                      <Text style={styles.methodsRetry}>{t('common.retry')}</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View style={styles.methods}>{methods.map(renderMethod)}</View>
-                )}
+            {/* Compact Payment Method Trigger Row -> Opens Floating Bottom Sheet */}
+            {methodsError ? (
+              <View style={styles.methodsErrorBox}>
+                <Text style={styles.methodsErrorText}>{t('topUp.errMethodsLoad')}</Text>
+                <TouchableOpacity onPress={fetchMethods} disabled={methodsLoading}>
+                  <Text style={styles.methodsRetry}>{t('common.retry')}</Text>
+                </TouchableOpacity>
               </View>
-            )}
+            ) : methods.length > 1 ? (
+              <TouchableOpacity
+                style={styles.methodCompactBar}
+                onPress={() => setMethodSheetOpen(true)}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+              >
+                <View style={styles.methodCompactIcon}>
+                  <Icon
+                    name={METHOD_ICONS[selectedMethod as PaymentMethod['id']] ?? 'card'}
+                    size={19}
+                    color={accent}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.methodCompactCaption}>{t('topUp.paymentType')}</Text>
+                  <Text style={styles.methodCompactName} numberOfLines={1}>
+                    {activeMethodObj?.name || t('paymentHistory.providerAppCard')}
+                  </Text>
+                </View>
+                <View style={styles.methodCompactChange}>
+                  <Text style={styles.methodCompactChangeText}>
+                    {t('walletHub.changeMethod')}
+                  </Text>
+                  <Icon name="chevronDown" size={16} color={accent} />
+                </View>
+              </TouchableOpacity>
+            ) : null}
 
-            {/* Amount picker is ONLY shown for instant gateway methods (Atmos), NOT for card receipts */}
+            {/* Atmos Amount Picker (only when Atmos is selected) */}
             {selectedMethod === 'atmos' && (
-              <View style={styles.sectionCard}>
+              <View style={styles.sectionBlock}>
                 <Text style={styles.sectionTitle}>{t('topUp.amount')}</Text>
                 <View style={styles.amountsGrid}>
                   {PRESET_AMOUNTS.map((a) => {
@@ -901,7 +978,10 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
                         activeOpacity={0.85}
                       >
                         <Text
-                          style={[styles.amountChipText, selected && styles.amountChipTextSelected]}
+                          style={[
+                            styles.amountChipText,
+                            selected && styles.amountChipTextSelected,
+                          ]}
                         >
                           {formatAmount(a)}
                         </Text>
@@ -939,108 +1019,161 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
               </View>
             )}
 
-            {/* Card screenshot-only flow */}
+            {/* Card Transfer Flow (Sleek Virtual Card + Bank Shortcuts + Receipt Dropzone) */}
             {selectedMethod === 'card' && (
-              <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>{t('topUp.step1')}</Text>
-                <TouchableOpacity
-                  style={styles.cardNumberBox}
-                  onPress={copyCard}
-                  activeOpacity={0.85}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.cardNumberLabel}>{t('topUp.cardNumber')}</Text>
-                    <Text
-                      style={styles.cardNumberValue}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.78}
-                    >
-                      {formatCardNumberDisplay(cardMethod?.card_number)}
-                    </Text>
-                    {!!cardMethod?.card_holder && (
-                      <Text style={styles.cardHolder}>{cardMethod.card_holder}</Text>
-                    )}
-                  </View>
-                  <View style={[styles.copyBadge, copiedToast && styles.copyBadgeCopied]}>
-                    <IconText
-                      name={copiedToast ? 'check' : 'document'}
-                      size={14}
-                      color={copiedToast ? '#047857' : colors.primary}
-                      textStyle={[styles.copyBtn, copiedToast && styles.copyBtnCopied]}
-                    >
-                      {copiedToast ? t('topUp.copiedShort') : t('topUp.copy')}
-                    </IconText>
-                  </View>
-                </TouchableOpacity>
+              <>
+                <View style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>{t('topUp.step1')}</Text>
 
-                {cardReady && (
-                  <View style={styles.quickPayWrap}>
-                    <Text style={styles.quickPayHint}>{t('topUp.quickPayHint')}</Text>
-                    <View style={styles.quickPayRow}>
-                      {QUICK_PAY_APPS.map((bank) => (
-                        <TouchableOpacity
-                          key={bank.id}
-                          style={styles.quickPayBtn}
-                          onPress={() => openQuickPayApp(bank)}
-                          activeOpacity={0.85}
-                        >
-                          <View style={[styles.quickPayDot, { backgroundColor: bank.accent }]} />
-                          <Text style={styles.quickPayLabel} numberOfLines={1}>
-                            {bank.label}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </View>
-                )}
-
-                {!cardReady && !methodsLoading && (
-                  <View style={styles.noCardBox}>
-                    <Text style={styles.noCardTitle}>{t('topUp.noCardTitle')}</Text>
-                    <Text style={styles.noCardBody}>{t('topUp.noCardBody')}</Text>
-                    <TouchableOpacity onPress={fetchMethods}>
-                      <Text style={styles.methodsRetry}>{t('common.retry')}</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                <View style={styles.stepDivider} />
-
-                <Text style={styles.sectionTitle}>{t('topUp.step2')}</Text>
-                <Text style={styles.cardHint}>{t('topUp.autoDetectHint')}</Text>
-
-                {screenshot ? (
-                  <View style={styles.screenshotPreviewWrap}>
-                    <Image source={{ uri: screenshot }} style={styles.screenshotPreview} />
-                    <TouchableOpacity
-                      style={styles.changeShotBtn}
-                      onPress={pickScreenshot}
-                      disabled={submitting}
-                      activeOpacity={0.85}
-                    >
-                      <Icon name="camera" size={16} color={colors.primary} />
-                      <Text style={styles.changeShotText}>{t('topUp.pickAnotherImage')}</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
+                  {/* Virtual Bank Card */}
                   <TouchableOpacity
-                    style={styles.uploadBtn}
-                    onPress={pickScreenshot}
-                    disabled={submitting}
-                    activeOpacity={0.85}
+                    onPress={copyCard}
+                    activeOpacity={0.9}
+                    accessibilityRole="button"
                   >
-                    <View style={styles.uploadIconCircle}>
-                      <Icon name="camera" size={24} color={colors.primary} />
-                    </View>
-                    <Text style={styles.uploadText}>{t('topUp.uploadScreenshot')}</Text>
+                    <LinearGradient
+                      colors={bankCardGradient}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.virtualCard}
+                    >
+                      <View style={styles.virtualCardTop}>
+                        <Text style={styles.virtualCardLabel}>{t('topUp.cardNumber')}</Text>
+                        <View
+                          style={[
+                            styles.copyActionBtn,
+                            copiedToast && styles.copyActionBtnCopied,
+                          ]}
+                        >
+                          <IconText
+                            name={copiedToast ? 'check' : 'document'}
+                            size={13}
+                            color={copiedToast ? '#064E3B' : '#FFFFFF'}
+                            textStyle={[
+                              styles.copyActionText,
+                              copiedToast && styles.copyActionTextCopied,
+                            ]}
+                          >
+                            {copiedToast ? t('topUp.copiedShort') : t('topUp.copy')}
+                          </IconText>
+                        </View>
+                      </View>
+
+                      <Text
+                        style={styles.virtualCardDigits}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.76}
+                      >
+                        {formatCardNumberDisplay(cardMethod?.card_number)}
+                      </Text>
+
+                      {!!cardMethod?.card_holder && (
+                        <Text style={styles.virtualCardHolder} numberOfLines={1}>
+                          {cardMethod.card_holder}
+                        </Text>
+                      )}
+                    </LinearGradient>
                   </TouchableOpacity>
-                )}
-              </View>
+
+                  {/* Branded 1-Tap Bank App Launchers */}
+                  {cardReady && (
+                    <View style={styles.quickPayWrap}>
+                      <Text style={styles.quickPayHint}>{t('topUp.quickPayHint')}</Text>
+                      <View style={styles.quickPayRow}>
+                        {QUICK_PAY_APPS.map((bank) => (
+                          <TouchableOpacity
+                            key={bank.id}
+                            style={[
+                              styles.quickPayBtn,
+                              {
+                                backgroundColor: isDark ? bank.bgDark : bank.bgLight,
+                                borderColor: isDark ? bank.borderDark : bank.borderLight,
+                              },
+                            ]}
+                            onPress={() => openQuickPayApp(bank)}
+                            activeOpacity={0.82}
+                          >
+                            <Text
+                              style={[
+                                styles.quickPayLabel,
+                                { color: isDark ? bank.accentDark : bank.accentLight },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {bank.label}
+                            </Text>
+                            <Icon
+                              name="arrowRight"
+                              size={13}
+                              color={isDark ? bank.accentDark : bank.accentLight}
+                            />
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  )}
+
+                  {!cardReady && !methodsLoading && (
+                    <View style={styles.noCardBox}>
+                      <Text style={styles.noCardTitle}>{t('topUp.noCardTitle')}</Text>
+                      <Text style={styles.noCardBody}>{t('topUp.noCardBody')}</Text>
+                      <TouchableOpacity onPress={fetchMethods}>
+                        <Text style={styles.methodsRetry}>{t('common.retry')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+
+                {/* Step 2: Receipt Upload Block */}
+                <View style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>{t('topUp.step2')}</Text>
+                  <Text style={styles.cardHint}>{t('topUp.autoDetectHint')}</Text>
+
+                  {screenshot ? (
+                    <TouchableOpacity
+                      style={styles.receiptPreviewCard}
+                      onPress={() => setReceiptSheetOpen(true)}
+                      activeOpacity={0.88}
+                    >
+                      <Image source={{ uri: screenshot }} style={styles.receiptThumb} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.receiptReadyTitle} numberOfLines={1}>
+                          {t('walletHub.reviewReceiptTitle')}
+                        </Text>
+                        <Text style={styles.receiptReadySub} numberOfLines={2}>
+                          {t('topUp.autoDetectHint')}
+                        </Text>
+                      </View>
+                      <View style={styles.receiptEditBtn}>
+                        <Icon name="edit" size={16} color={accent} />
+                      </View>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.uploadZone}
+                      onPress={() => setReceiptSheetOpen(true)}
+                      disabled={submitting}
+                      activeOpacity={0.84}
+                    >
+                      <View style={styles.uploadIconCircle}>
+                        <Icon name="upload" size={22} color={accent} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.uploadTitle}>{t('topUp.uploadScreenshot')}</Text>
+                        <Text style={styles.uploadSub}>
+                          {t('walletHub.fromGallery')} · {t('walletHub.fromCamera')}
+                        </Text>
+                      </View>
+                      <Icon name="chevronRight" size={20} color={accent} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </>
             )}
           </ScrollView>
 
-          {/* Footer CTA */}
+          {/* Clean Pinned Footer CTA */}
           <View style={styles.footer}>
             {selectedMethod === 'atmos' && (
               <View style={styles.footerInfo}>
@@ -1050,27 +1183,36 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
                 </Text>
               </View>
             )}
-            <Button
-              title={
-                selectedMethod === 'card'
-                  ? submitting
-                    ? t('topUp.sending')
-                    : t('topUp.sendReceipt')
-                  : atmosLoading
-                  ? '...'
-                  : t('topUp.pay')
-              }
+            <TouchableOpacity
+              style={[
+                styles.primaryCta,
+                selectedMethod === 'atmos' && { flex: 1, marginLeft: spacing.md },
+                footerCtaDisabled && styles.primaryCtaDisabled,
+              ]}
               onPress={handleTopUp}
-              loading={busy}
-              disabled={
-                selectedMethod === 'card'
-                  ? submitting || !screenshot || !cardReady
-                  : getActualAmount() < MIN_AMOUNT || getActualAmount() > MAX_AMOUNT || atmosLoading
-              }
-              variant="primary"
-              fullWidth={selectedMethod === 'card'}
-              style={selectedMethod === 'atmos' ? { flex: 1, marginLeft: spacing.md } : undefined}
-            />
+              disabled={footerCtaDisabled}
+              activeOpacity={0.86}
+              accessibilityRole="button"
+            >
+              {busy ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <Icon
+                    name={selectedMethod === 'card' ? (screenshot ? 'send' : 'upload') : 'wallet'}
+                    size={18}
+                    color="#FFFFFF"
+                  />
+                  <Text style={styles.primaryCtaText} numberOfLines={1}>
+                    {selectedMethod === 'card'
+                      ? screenshot
+                        ? t('topUp.sendReceipt')
+                        : t('walletHub.chooseReceiptTitle')
+                      : t('topUp.pay')}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
       )}
@@ -1079,7 +1221,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
       {activeTab === 'payments' &&
         (paymentsLoading && payments.length === 0 ? (
           <View style={styles.center}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <ActivityIndicator size="large" color={accent} />
           </View>
         ) : paymentsFailed && payments.length === 0 ? (
           <View style={styles.center}>
@@ -1103,11 +1245,12 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
                   setPaymentsRefreshing(true);
                   loadPayments(true);
                 }}
-                tintColor={colors.primary}
+                tintColor={accent}
               />
             }
             ListHeaderComponent={
               <View>
+                {/* Clean Summary Strip (unboxed metrics) */}
                 <View style={styles.summaryStrip}>
                   <View style={styles.summaryMetric}>
                     <Text style={styles.summaryLabel}>{t('paymentHistory.totalApproved')}</Text>
@@ -1115,20 +1258,21 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
                       {formatAmount(paymentsSummary.total_approved_amount)} {t('more.currency')}
                     </Text>
                   </View>
-                  <View style={styles.summaryPills}>
-                    <View style={styles.miniPill}>
-                      <View style={[styles.dot, { backgroundColor: '#10B981' }]} />
-                      <Text style={styles.miniPillText}>{paymentsSummary.approved_count}</Text>
-                    </View>
-                    <View style={styles.miniPill}>
-                      <View style={[styles.dot, { backgroundColor: '#F59E0B' }]} />
-                      <Text style={styles.miniPillText}>{paymentsSummary.pending_count}</Text>
-                    </View>
+                  <View style={styles.summaryCountsRow}>
+                    <Text style={[styles.summaryCountText, { color: isDark ? '#34D399' : '#059669' }]}>
+                      ✓ {paymentsSummary.approved_count}
+                    </Text>
+                    <Text style={styles.metaDot}>·</Text>
+                    <Text style={[styles.summaryCountText, { color: isDark ? '#FBBF24' : '#B45309' }]}>
+                      ◷ {paymentsSummary.pending_count}
+                    </Text>
                     {paymentsSummary.rejected_count > 0 && (
-                      <View style={styles.miniPill}>
-                        <View style={[styles.dot, { backgroundColor: '#EF4444' }]} />
-                        <Text style={styles.miniPillText}>{paymentsSummary.rejected_count}</Text>
-                      </View>
+                      <>
+                        <Text style={styles.metaDot}>·</Text>
+                        <Text style={[styles.summaryCountText, { color: isDark ? '#F87171' : '#DC2626' }]}>
+                          ✕ {paymentsSummary.rejected_count}
+                        </Text>
+                      </>
                     )}
                   </View>
                 </View>
@@ -1182,7 +1326,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
       {activeTab === 'ledger' &&
         (ledgerLoading && allLedgerItems.length === 0 ? (
           <View style={styles.center}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <ActivityIndicator size="large" color={accent} />
           </View>
         ) : ledgerFailed && allLedgerItems.length === 0 ? (
           <View style={styles.center}>
@@ -1206,7 +1350,7 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
                   setLedgerRefreshing(true);
                   loadLedger(true);
                 }}
-                tintColor={colors.primary}
+                tintColor={accent}
               />
             }
             ListHeaderComponent={
@@ -1245,47 +1389,383 @@ export function WalletHubScreen({ initialTab = 'topup' }: WalletHubScreenProps) 
             }
           />
         ))}
+
+      {/* FLOATING TOAST: Card Copied */}
+      {copiedToast && (
+        <View style={styles.floatingToastWrap} pointerEvents="none">
+          <View style={styles.floatingToast}>
+            <Icon name="check" size={16} color="#34D399" />
+            <Text style={styles.floatingToastText}>{t('walletHub.cardCopiedToast')}</Text>
+          </View>
+        </View>
+      )}
+
+      {/* FLOATING BOTTOM SHEET 1: Payment Method Picker */}
+      <Modal
+        visible={methodSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setMethodSheetOpen(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableWithoutFeedback onPress={() => setMethodSheetOpen(false)}>
+            <View style={styles.sheetBackdrop} />
+          </TouchableWithoutFeedback>
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>{t('topUp.paymentType')}</Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setMethodSheetOpen(false)}
+                activeOpacity={0.75}
+              >
+                <Icon name="close" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.sheetBody}>
+              {methods.map((method) => {
+                const isSelected = selectedMethod === method.id;
+                return (
+                  <TouchableOpacity
+                    key={method.id}
+                    style={[
+                      styles.methodCard,
+                      isSelected && styles.methodCardSelected,
+                      method.disabled && styles.methodCardDisabled,
+                    ]}
+                    onPress={() => {
+                      if (method.disabled) return;
+                      userPickedMethodRef.current = true;
+                      setSelectedMethod(method.id);
+                      setMethodSheetOpen(false);
+                    }}
+                    disabled={method.disabled}
+                    activeOpacity={0.84}
+                  >
+                    <View
+                      style={[
+                        styles.methodIcon,
+                        isSelected && { backgroundColor: accentSoft },
+                      ]}
+                    >
+                      <Icon
+                        name={METHOD_ICONS[method.id] ?? 'card'}
+                        size={20}
+                        color={isSelected ? accent : colors.textSecondary}
+                      />
+                    </View>
+                    <View style={styles.methodInfo}>
+                      <Text style={styles.methodName} numberOfLines={1}>
+                        {method.name}
+                        {method.disabled ? ` ${t('topUp.comingSoon')}` : ''}
+                      </Text>
+                      <Text style={styles.methodDesc} numberOfLines={2}>
+                        {method.description}
+                      </Text>
+                    </View>
+                    <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                      {isSelected && <View style={styles.radioInner} />}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* FLOATING BOTTOM SHEET 2: Receipt Source Picker & Review Confirmation */}
+      <Modal
+        visible={receiptSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!submitting) setReceiptSheetOpen(false);
+        }}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableWithoutFeedback
+            onPress={() => {
+              if (!submitting) setReceiptSheetOpen(false);
+            }}
+          >
+            <View style={styles.sheetBackdrop} />
+          </TouchableWithoutFeedback>
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>
+                {screenshot
+                  ? t('walletHub.reviewReceiptTitle')
+                  : t('walletHub.chooseReceiptTitle')}
+              </Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setReceiptSheetOpen(false)}
+                disabled={submitting}
+                activeOpacity={0.75}
+              >
+                <Icon name="close" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {screenshot ? (
+              <View style={styles.sheetBody}>
+                <Image source={{ uri: screenshot }} style={styles.sheetReceiptImg} />
+                <Text style={styles.sheetHint}>{t('topUp.autoDetectHint')}</Text>
+                <View style={styles.sheetActionsRow}>
+                  <TouchableOpacity
+                    style={styles.secondarySheetBtn}
+                    onPress={pickFromGallery}
+                    disabled={submitting}
+                    activeOpacity={0.82}
+                  >
+                    <Icon name="image" size={17} color={accent} />
+                    <Text style={styles.secondarySheetBtnText} numberOfLines={1}>
+                      {t('topUp.pickAnotherImage')}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.primaryCta,
+                      { flex: 1.2 },
+                      submitting && styles.primaryCtaDisabled,
+                    ]}
+                    onPress={handleTopUp}
+                    disabled={submitting}
+                    activeOpacity={0.86}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Icon name="send" size={17} color="#FFFFFF" />
+                        <Text style={styles.primaryCtaText} numberOfLines={1}>
+                          {t('topUp.sendReceipt')}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.sheetBody}>
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={pickFromGallery}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.sheetOptionIcon}>
+                    <Icon name="image" size={22} color={accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sheetOptionTitle}>{t('walletHub.fromGallery')}</Text>
+                    <Text style={styles.sheetOptionSub}>{t('walletHub.fromGallerySub')}</Text>
+                  </View>
+                  <Icon name="chevronRight" size={20} color={colors.textMuted} />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={pickFromCamera}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.sheetOptionIcon}>
+                    <Icon name="camera" size={22} color={accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sheetOptionTitle}>{t('walletHub.fromCamera')}</Text>
+                    <Text style={styles.sheetOptionSub}>{t('walletHub.fromCameraSub')}</Text>
+                  </View>
+                  <Icon name="chevronRight" size={20} color={colors.textMuted} />
+                </TouchableOpacity>
+
+                <Text style={styles.sheetHint}>{t('topUp.autoDetectHint')}</Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* FLOATING BOTTOM SHEET 3: Payment Detail Sheet (from To'lovlar tab) */}
+      <Modal
+        visible={Boolean(selectedPayment)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedPayment(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableWithoutFeedback onPress={() => setSelectedPayment(null)}>
+            <View style={styles.sheetBackdrop} />
+          </TouchableWithoutFeedback>
+          {selectedPayment && (() => {
+            const meta = getPaymentStatusMeta(selectedPayment.status);
+            const hasAmount = selectedPayment.amount > 0;
+            return (
+              <View style={styles.sheetContainer}>
+                <View style={styles.sheetHandle} />
+                <View style={styles.sheetHeader}>
+                  <Text style={styles.sheetTitle}>
+                    {t('walletHub.paymentDetailTitle')} · #{selectedPayment.id}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.sheetCloseBtn}
+                    onPress={() => setSelectedPayment(null)}
+                    activeOpacity={0.75}
+                  >
+                    <Icon name="close" size={18} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.sheetBody}>
+                  <View style={styles.detailHeroAmountWrap}>
+                    <Text style={[styles.detailHeroAmount, { color: meta.color }]}>
+                      {!hasAmount
+                        ? t('paymentHistory.amountPending')
+                        : `${selectedPayment.status === 'approved' ? '+' : ''}${formatAmount(
+                            selectedPayment.amount
+                          )} ${t('more.currency')}`}
+                    </Text>
+                    <View style={styles.detailStatusRow}>
+                      <Icon name={meta.icon} size={15} color={meta.color} />
+                      <Text style={[styles.detailStatusLabel, { color: meta.color }]}>
+                        {meta.label}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.detailList}>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>{t('walletHub.detailProvider')}</Text>
+                      <Text style={styles.detailVal}>
+                        {t(providerLabelKey(selectedPayment.provider))}
+                      </Text>
+                    </View>
+                    <View style={styles.detailDivider} />
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailKey}>{t('walletHub.detailCreated')}</Text>
+                      <Text style={styles.detailVal}>
+                        {formatDateTime(selectedPayment.created_at)}
+                      </Text>
+                    </View>
+                    {selectedPayment.processed_at && (
+                      <>
+                        <View style={styles.detailDivider} />
+                        <View style={styles.detailRow}>
+                          <Text style={styles.detailKey}>{t('walletHub.detailProcessed')}</Text>
+                          <Text style={styles.detailVal}>
+                            {formatDateTime(selectedPayment.processed_at)}
+                          </Text>
+                        </View>
+                      </>
+                    )}
+                    {selectedPayment.bonus_amount > 0 && selectedPayment.status === 'approved' && (
+                      <>
+                        <View style={styles.detailDivider} />
+                        <View style={styles.detailRow}>
+                          <Text style={styles.detailKey}>{t('walletHub.detailBonus')}</Text>
+                          <Text
+                            style={[
+                              styles.detailVal,
+                              { color: isDark ? '#34D399' : '#059669' },
+                            ]}
+                          >
+                            +{formatAmount(selectedPayment.bonus_amount)} {t('more.currency')}
+                          </Text>
+                        </View>
+                      </>
+                    )}
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.detailCloseCta}
+                    onPress={() => setSelectedPayment(null)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.detailCloseCtaText}>{t('walletHub.close')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })()}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (
+  colors: ThemeColors,
+  isDark: boolean,
+  accent: string,
+  accentSoft: string,
+  accentBorder: string
+) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.surface },
+    container: {
+      flex: 1,
+      backgroundColor: isDark ? colors.surface : '#F3F7F6',
+    },
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
+      paddingVertical: 10,
       backgroundColor: colors.white,
       borderBottomWidth: 1,
       borderBottomColor: colors.divider,
     },
     headerBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: colors.surface,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: isDark ? colors.surface : '#F1F5F4',
       alignItems: 'center',
       justifyContent: 'center',
     },
-    title: { ...typography.h3, color: colors.text, fontWeight: '800' },
+    title: {
+      ...typography.h3,
+      fontSize: 17,
+      color: colors.text,
+      fontWeight: '800',
+    },
     topBand: {
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
       paddingBottom: spacing.xs,
-      gap: spacing.sm + 2,
+      gap: 12,
     },
     balanceCard: {
-      backgroundColor: '#0E172A',
-      borderRadius: radius.xl,
-      padding: spacing.md + 2,
-      shadowColor: '#0E172A',
-      shadowOpacity: 0.16,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 5 },
+      borderRadius: 22,
+      paddingHorizontal: 18,
+      paddingVertical: 18,
+      overflow: 'hidden',
+      shadowColor: '#064E3B',
+      shadowOpacity: isDark ? 0.35 : 0.18,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
       elevation: 4,
+    },
+    heroGlowRing: {
+      position: 'absolute',
+      top: -36,
+      right: -28,
+      width: 132,
+      height: 132,
+      borderRadius: 66,
+      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    },
+    heroGlowRingInner: {
+      position: 'absolute',
+      bottom: -48,
+      right: 42,
+      width: 110,
+      height: 110,
+      borderRadius: 55,
+      backgroundColor: 'rgba(253, 230, 138, 0.08)',
     },
     balanceTopRow: {
       flexDirection: 'row',
@@ -1293,41 +1773,49 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.md,
     },
     balanceIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 13,
-      backgroundColor: 'rgba(245, 184, 0, 0.14)',
+      width: 46,
+      height: 46,
+      borderRadius: 15,
+      backgroundColor: 'rgba(255, 255, 255, 0.14)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.18)',
       alignItems: 'center',
       justifyContent: 'center',
     },
     balanceLabel: {
-      ...typography.caption,
-      color: 'rgba(255,255,255,0.72)',
+      fontSize: 12.5,
+      color: '#A7F3D0',
       fontWeight: '600',
+      letterSpacing: 0.2,
     },
     balanceValue: {
-      ...typography.h1,
-      fontSize: 25,
-      lineHeight: 30,
-      color: '#F5B800',
+      fontSize: 28,
+      lineHeight: 34,
+      color: '#FFFFFF',
       fontWeight: '900',
       marginTop: 2,
+      fontVariant: ['tabular-nums'],
     },
     balanceWarningWrap: {
-      marginTop: spacing.xs + 2,
-      paddingTop: spacing.xs + 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      marginTop: 12,
+      paddingTop: 10,
       borderTopWidth: 1,
-      borderTopColor: 'rgba(255,255,255,0.1)',
+      borderTopColor: 'rgba(255,255,255,0.14)',
     },
     balanceWarning: {
-      ...typography.small,
-      color: '#F5B800',
+      flex: 1,
+      fontSize: 12,
+      color: '#FDE68A',
       fontWeight: '600',
+      lineHeight: 16,
     },
     tabBar: {
       flexDirection: 'row',
       backgroundColor: colors.white,
-      borderRadius: radius.lg,
+      borderRadius: 16,
       padding: 4,
       borderWidth: 1,
       borderColor: colors.divider,
@@ -1335,14 +1823,15 @@ const createStyles = (colors: ThemeColors) =>
     },
     tabBtn: {
       flex: 1,
+      minHeight: 40,
       alignItems: 'center',
       justifyContent: 'center',
       paddingVertical: 9,
       paddingHorizontal: 6,
-      borderRadius: radius.md,
+      borderRadius: 12,
     },
     tabBtnActive: {
-      backgroundColor: colors.primary,
+      backgroundColor: accent,
     },
     tabBtnText: {
       fontSize: 12.5,
@@ -1350,13 +1839,13 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
     },
     tabBtnTextActive: {
-      color: colors.textOnPrimary,
+      color: '#FFFFFF',
       fontWeight: '800',
     },
     scroll: {
       padding: spacing.md,
       paddingBottom: spacing.xl,
-      gap: spacing.md,
+      gap: 14,
     },
     list: {
       padding: spacing.md,
@@ -1368,18 +1857,214 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
       padding: spacing.xl,
     },
-    sectionCard: {
+    methodCompactBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
       backgroundColor: colors.white,
-      borderRadius: radius.xl,
-      padding: spacing.md,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderWidth: 1,
+      borderColor: colors.divider,
+      gap: 12,
+      minHeight: 58,
+    },
+    methodCompactIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      backgroundColor: accentSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    methodCompactCaption: {
+      fontSize: 11.5,
+      color: colors.textSecondary,
+      fontWeight: '600',
+    },
+    methodCompactName: {
+      fontSize: 14.5,
+      color: colors.text,
+      fontWeight: '800',
+      marginTop: 1,
+    },
+    methodCompactChange: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingLeft: 8,
+    },
+    methodCompactChangeText: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: accent,
+    },
+    sectionBlock: {
+      backgroundColor: colors.white,
+      borderRadius: 22,
+      padding: 16,
       borderWidth: 1,
       borderColor: colors.divider,
     },
     sectionTitle: {
-      ...typography.bodyBold,
+      fontSize: 15,
       color: colors.text,
       fontWeight: '800',
-      marginBottom: spacing.sm,
+      marginBottom: 12,
+    },
+    virtualCard: {
+      borderRadius: 18,
+      padding: 18,
+      gap: 12,
+      shadowColor: '#0F172A',
+      shadowOpacity: isDark ? 0.35 : 0.14,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 3,
+    },
+    virtualCardTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    virtualCardLabel: {
+      fontSize: 12,
+      color: 'rgba(255, 255, 255, 0.68)',
+      fontWeight: '600',
+    },
+    copyActionBtn: {
+      backgroundColor: 'rgba(255, 255, 255, 0.16)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.22)',
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 10,
+      minHeight: 32,
+      justifyContent: 'center',
+    },
+    copyActionBtnCopied: {
+      backgroundColor: '#A7F3D0',
+      borderColor: '#A7F3D0',
+    },
+    copyActionText: {
+      fontSize: 12,
+      color: '#FFFFFF',
+      fontWeight: '800',
+    },
+    copyActionTextCopied: {
+      color: '#064E3B',
+    },
+    virtualCardDigits: {
+      fontSize: 21,
+      color: '#FFFFFF',
+      fontWeight: '800',
+      letterSpacing: 1.4,
+      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+      fontVariant: ['tabular-nums'],
+    },
+    virtualCardHolder: {
+      fontSize: 12.5,
+      color: '#99F6E4',
+      fontWeight: '700',
+      letterSpacing: 0.4,
+    },
+    quickPayWrap: { marginTop: 14, gap: 8 },
+    quickPayHint: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      fontWeight: '600',
+    },
+    quickPayRow: { flexDirection: 'row', gap: 8 },
+    quickPayBtn: {
+      flex: 1,
+      minHeight: 46,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      borderWidth: 1,
+      borderRadius: 14,
+      paddingVertical: 10,
+      paddingHorizontal: 8,
+    },
+    quickPayLabel: {
+      fontSize: 13,
+      fontWeight: '800',
+    },
+    cardHint: {
+      fontSize: 12.5,
+      color: colors.textSecondary,
+      marginBottom: 12,
+      lineHeight: 18,
+    },
+    uploadZone: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: accentSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      borderRadius: 16,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: accentBorder,
+      gap: 12,
+      minHeight: 68,
+    },
+    uploadIconCircle: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      backgroundColor: colors.white,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    uploadTitle: {
+      fontSize: 14.5,
+      color: accent,
+      fontWeight: '800',
+    },
+    uploadSub: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      marginTop: 2,
+      fontWeight: '500',
+    },
+    receiptPreviewCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: accentSoft,
+      borderRadius: 16,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: accentBorder,
+      gap: 12,
+    },
+    receiptThumb: {
+      width: 56,
+      height: 72,
+      borderRadius: 10,
+      backgroundColor: colors.surface,
+      resizeMode: 'cover',
+    },
+    receiptReadyTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    receiptReadySub: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      marginTop: 3,
+      lineHeight: 16,
+    },
+    receiptEditBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      backgroundColor: colors.white,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     amountsGrid: {
       flexDirection: 'row',
@@ -1394,32 +2079,37 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'baseline',
       justifyContent: 'center',
       gap: 4,
-      backgroundColor: colors.surface,
-      paddingVertical: 12,
+      backgroundColor: isDark ? colors.surface : '#F4F7F6',
+      paddingVertical: 13,
       paddingHorizontal: spacing.sm,
-      borderRadius: radius.lg,
+      borderRadius: 14,
       borderWidth: 1.5,
-      borderColor: colors.border,
+      borderColor: colors.divider,
     },
     amountChipSelected: {
-      borderColor: colors.primary,
-      backgroundColor: colors.primary100,
+      borderColor: accent,
+      backgroundColor: accentSoft,
     },
-    amountChipText: { ...typography.h3, fontSize: 17, color: colors.text, fontWeight: '800' },
-    amountChipTextSelected: { color: colors.primary },
-    amountChipSub: { ...typography.small, color: colors.textSecondary, fontWeight: '600' },
-    amountChipSubSelected: { color: colors.primary },
+    amountChipText: {
+      fontSize: 17,
+      color: colors.text,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    amountChipTextSelected: { color: accent },
+    amountChipSub: { fontSize: 12, color: colors.textSecondary, fontWeight: '600' },
+    amountChipSubSelected: { color: accent },
     customInputWrap: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderRadius: radius.lg,
+      backgroundColor: isDark ? colors.surface : '#F4F7F6',
+      borderRadius: 14,
       paddingHorizontal: spacing.md,
       borderWidth: 1.5,
-      borderColor: colors.border,
+      borderColor: colors.divider,
     },
     customInputWrapActive: {
-      borderColor: colors.primary,
+      borderColor: accent,
       backgroundColor: colors.white,
     },
     customAmountInput: {
@@ -1427,335 +2117,200 @@ const createStyles = (colors: ThemeColors) =>
       paddingVertical: 12,
       ...typography.bodyBold,
       color: colors.text,
+      fontVariant: ['tabular-nums'],
     },
     customInputCurrency: {
-      ...typography.small,
+      fontSize: 12.5,
       color: colors.textSecondary,
       fontWeight: '700',
       marginLeft: spacing.xs,
     },
-    methods: { gap: spacing.sm },
-    methodsNotice: {
-      ...typography.small,
-      color: colors.textSecondary,
-      paddingVertical: spacing.md,
-      textAlign: 'center',
-    },
     methodsErrorBox: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.white,
       padding: spacing.md,
-      borderRadius: radius.md,
-      borderWidth: 1.5,
+      borderRadius: 16,
+      borderWidth: 1,
       borderColor: colors.error,
       gap: spacing.xs,
     },
     methodsErrorText: { ...typography.small, color: colors.error },
     methodsRetry: {
       ...typography.small,
-      color: colors.primary,
-      fontWeight: '700',
+      color: accent,
+      fontWeight: '800',
       paddingVertical: spacing.xs,
     },
     noCardBox: {
-      backgroundColor: colors.surface,
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#FEF2F2',
       padding: spacing.md,
-      borderRadius: radius.md,
-      borderWidth: 1.5,
+      borderRadius: 14,
+      borderWidth: 1,
       borderColor: colors.error,
       marginTop: spacing.sm,
       gap: spacing.xs,
     },
     noCardTitle: { ...typography.small, color: colors.error, fontWeight: '700' },
     noCardBody: { ...typography.small, color: colors.textSecondary },
-    methodCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      padding: spacing.sm + 2,
-      borderRadius: radius.lg,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-    },
-    methodCardSelected: {
-      borderColor: colors.primary,
-      backgroundColor: colors.primary100,
-    },
-    methodCardDisabled: { opacity: 0.5 },
-    methodIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 11,
-      backgroundColor: colors.white,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: spacing.sm + 2,
-    },
-    methodIconSelected: { backgroundColor: colors.white },
-    methodInfo: { flex: 1, marginRight: spacing.sm },
-    methodNameRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 6,
-    },
-    methodName: { ...typography.bodyBold, color: colors.text, fontWeight: '800', flexShrink: 1 },
-    instantBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      backgroundColor: '#D1FAE5',
-      paddingHorizontal: 7,
-      paddingVertical: 2,
-      borderRadius: radius.sm,
-    },
-    instantBadgeText: { fontSize: 11, fontWeight: '800', color: '#047857' },
-    methodDesc: { ...typography.small, color: colors.textSecondary, marginTop: 2 },
-    radio: {
-      width: 22,
-      height: 22,
-      borderRadius: 11,
-      borderWidth: 2,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.white,
-    },
-    radioSelected: { borderColor: colors.primary },
-    radioInner: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.primary },
-    stepDivider: {
-      height: 1,
-      backgroundColor: colors.divider,
-      marginVertical: spacing.md,
-    },
-    cardNumberBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      padding: spacing.md,
-      borderRadius: radius.lg,
-      borderWidth: 1.5,
-      borderColor: colors.primary,
-      gap: spacing.sm,
-    },
-    cardNumberLabel: { ...typography.small, color: colors.textSecondary, fontWeight: '600' },
-    cardNumberValue: {
-      ...typography.h3,
-      fontSize: 18,
-      color: colors.text,
-      fontWeight: '800',
-      letterSpacing: 0.8,
-      marginTop: 2,
-      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    },
-    cardHolder: { ...typography.small, color: colors.textSecondary, marginTop: 2, fontWeight: '600' },
-    copyBadge: {
-      backgroundColor: colors.primary100,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-    },
-    copyBadgeCopied: { backgroundColor: '#D1FAE5' },
-    copyBtn: { ...typography.small, color: colors.primary, fontWeight: '800' },
-    copyBtnCopied: { color: '#047857' },
-    quickPayWrap: { marginTop: spacing.sm, gap: 8 },
-    quickPayHint: { ...typography.small, color: colors.textSecondary, fontWeight: '600' },
-    quickPayRow: { flexDirection: 'row', gap: 8 },
-    quickPayBtn: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radius.md,
-      paddingVertical: 10,
-      paddingHorizontal: 6,
-    },
-    quickPayDot: { width: 8, height: 8, borderRadius: 4 },
-    quickPayLabel: { ...typography.small, color: colors.text, fontWeight: '700' },
-    cardHint: {
-      ...typography.small,
-      color: colors.textSecondary,
-      marginBottom: spacing.sm,
-      lineHeight: 18,
-    },
-    uploadBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.surface,
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.lg,
-      borderWidth: 1.5,
-      borderStyle: 'dashed',
-      borderColor: colors.primary,
-      gap: spacing.sm,
-    },
-    uploadIconCircle: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: colors.primary100,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    uploadText: { ...typography.bodyBold, color: colors.primary, fontWeight: '800' },
-    screenshotPreviewWrap: { alignItems: 'center', gap: spacing.sm },
-    screenshotPreview: {
-      width: '100%',
-      height: 210,
-      borderRadius: radius.lg,
-      resizeMode: 'contain',
-      backgroundColor: colors.surface,
-    },
-    changeShotBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: colors.primary100,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-    },
-    changeShotText: { ...typography.small, color: colors.primary, fontWeight: '800' },
     footer: {
       flexDirection: 'row',
       alignItems: 'center',
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
+      paddingVertical: 12,
       borderTopWidth: 1,
       borderTopColor: colors.divider,
       backgroundColor: colors.white,
     },
     footerInfo: { flex: 0 },
-    footerLabel: { ...typography.small, color: colors.textSecondary, fontWeight: '600' },
-    footerAmount: { ...typography.h3, color: colors.primary, fontWeight: '900' },
+    footerLabel: { fontSize: 11.5, color: colors.textSecondary, fontWeight: '600' },
+    footerAmount: {
+      fontSize: 17,
+      color: accent,
+      fontWeight: '900',
+      fontVariant: ['tabular-nums'],
+    },
+    primaryCta: {
+      flex: 1,
+      minHeight: 50,
+      borderRadius: 15,
+      backgroundColor: accent,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingHorizontal: 18,
+    },
+    primaryCtaDisabled: {
+      opacity: 0.45,
+    },
+    primaryCtaText: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
     summaryStrip: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       backgroundColor: colors.white,
-      borderRadius: radius.lg,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 2,
-      marginBottom: spacing.sm + 2,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginBottom: 12,
       borderWidth: 1,
       borderColor: colors.divider,
       gap: spacing.sm,
     },
     summaryMetric: { flex: 1 },
-    summaryLabel: { ...typography.small, color: colors.textSecondary },
-    summaryValue: { ...typography.bodyBold, color: colors.success, fontSize: 16, fontWeight: '800', marginTop: 2 },
-    summaryPills: { flexDirection: 'row', gap: 6 },
-    miniPill: {
+    summaryLabel: { fontSize: 12, color: colors.textSecondary, fontWeight: '600' },
+    summaryValue: {
+      fontSize: 17,
+      color: isDark ? '#34D399' : '#059669',
+      fontWeight: '900',
+      marginTop: 2,
+      fontVariant: ['tabular-nums'],
+    },
+    summaryCountsRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
-      backgroundColor: colors.surface,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.divider,
+      gap: 6,
     },
-    dot: { width: 7, height: 7, borderRadius: 4 },
-    miniPillText: { ...typography.small, color: colors.text, fontWeight: '800' },
+    summaryCountText: {
+      fontSize: 13,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
     filterRow: {
       flexDirection: 'row',
       gap: 6,
-      marginBottom: spacing.md,
+      marginBottom: 12,
     },
     filterBtn: {
       flex: 1,
+      minHeight: 38,
       alignItems: 'center',
-      paddingVertical: 9,
+      justifyContent: 'center',
+      paddingVertical: 8,
       paddingHorizontal: 4,
-      borderRadius: radius.md,
+      borderRadius: 12,
       backgroundColor: colors.white,
       borderWidth: 1,
       borderColor: colors.divider,
     },
     filterBtnActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
+      backgroundColor: accent,
+      borderColor: accent,
     },
     filterBtnText: { fontSize: 12, color: colors.textSecondary, fontWeight: '700' },
-    filterBtnTextActive: { color: colors.textOnPrimary },
-    listCard: {
+    filterBtnTextActive: { color: '#FFFFFF', fontWeight: '800' },
+    listRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
       backgroundColor: colors.white,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
+      borderRadius: 16,
+      padding: 14,
+      marginBottom: 10,
       borderWidth: 1,
       borderColor: colors.divider,
-      gap: spacing.sm,
+      gap: 12,
+      minHeight: 68,
     },
-    cardTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     iconWrap: {
       width: 42,
       height: 42,
-      borderRadius: 12,
+      borderRadius: 13,
       alignItems: 'center',
       justifyContent: 'center',
     },
     cardMiddle: { flex: 1 },
-    providerTitle: { ...typography.bodyBold, color: colors.text, fontSize: 14 },
-    dateText: { ...typography.small, color: colors.textMuted, marginTop: 2 },
-    amountCol: { alignItems: 'flex-end' },
-    amountText: { ...typography.bodyBold, fontSize: 14, fontWeight: '800' },
-    bonusText: { ...typography.small, color: colors.success, fontWeight: '700', marginTop: 2 },
-    cardBottomRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingTop: spacing.xs,
-      borderTopWidth: 1,
-      borderTopColor: colors.divider,
-      gap: 8,
-    },
-    statusBadge: {
+    providerTitle: { fontSize: 14, color: colors.text, fontWeight: '800' },
+    metaLine: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: radius.sm,
+      marginTop: 4,
     },
-    statusBadgeText: { fontSize: 12, fontWeight: '800' },
-    processedText: {
-      ...typography.small,
-      color: colors.textMuted,
-      flexShrink: 1,
-      textAlign: 'right',
+    metaStatusText: { fontSize: 12, fontWeight: '700' },
+    metaDot: { fontSize: 12, color: colors.textMuted, fontWeight: '700' },
+    dateText: { fontSize: 11.5, color: colors.textMuted, flexShrink: 1 },
+    amountCol: { alignItems: 'flex-end' },
+    amountText: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
+    bonusText: {
+      fontSize: 11.5,
+      color: isDark ? '#34D399' : '#059669',
+      fontWeight: '700',
+      marginTop: 2,
     },
     txCard: {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: colors.white,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
+      borderRadius: 16,
+      padding: 14,
+      marginBottom: 10,
       borderWidth: 1,
       borderColor: colors.divider,
       gap: 12,
+      minHeight: 68,
     },
     txIconWrap: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
+      width: 42,
+      height: 42,
+      borderRadius: 13,
       alignItems: 'center',
       justifyContent: 'center',
     },
     txMiddle: { flex: 1 },
-    txTitle: { ...typography.bodyBold, color: colors.text, fontSize: 14 },
-    txNote: { ...typography.small, color: colors.textSecondary, marginTop: 2 },
-    txDate: { ...typography.small, color: colors.textMuted, marginTop: 2 },
+    txTitle: { fontSize: 14, color: colors.text, fontWeight: '800' },
+    txNote: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+    txDate: { fontSize: 11.5, color: colors.textMuted, marginTop: 2 },
     txRight: { alignItems: 'flex-end' },
-    txAmount: { ...typography.bodyBold, fontSize: 14 },
-    txBalanceAfter: { ...typography.small, color: colors.textMuted, marginTop: 2 },
+    txAmount: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
+    txBalanceAfter: {
+      fontSize: 11.5,
+      color: colors.textMuted,
+      marginTop: 2,
+      fontVariant: ['tabular-nums'],
+    },
     emptyBox: {
       alignItems: 'center',
       justifyContent: 'center',
@@ -1769,12 +2324,261 @@ const createStyles = (colors: ThemeColors) =>
     },
     retryBtn: {
       marginTop: spacing.md,
-      backgroundColor: colors.primary,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm + 2,
-      borderRadius: radius.pill,
+      backgroundColor: accent,
+      paddingHorizontal: 22,
+      paddingVertical: 11,
+      borderRadius: 14,
+      minHeight: 44,
+      justifyContent: 'center',
     },
-    retryText: { ...typography.bodyBold, color: colors.textOnPrimary },
+    retryText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+
+    // --- Floating Toast ---
+    floatingToastWrap: {
+      position: 'absolute',
+      bottom: 84,
+      left: 0,
+      right: 0,
+      alignItems: 'center',
+    },
+    floatingToast: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: '#0F172A',
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      borderRadius: 14,
+      shadowColor: '#000',
+      shadowOpacity: 0.22,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 6,
+    },
+    floatingToastText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: '#FFFFFF',
+    },
+
+    // --- Floating Bottom Sheets ---
+    sheetOverlay: {
+      flex: 1,
+      justifyContent: 'flex-end',
+    },
+    sheetBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: 'rgba(2, 6, 23, 0.52)',
+    },
+    sheetContainer: {
+      backgroundColor: colors.white,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: Platform.OS === 'ios' ? 34 : 24,
+      shadowColor: '#000',
+      shadowOpacity: 0.25,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: -4 },
+      elevation: 16,
+    },
+    sheetHandle: {
+      width: 40,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: colors.border,
+      alignSelf: 'center',
+      marginBottom: 14,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 16,
+    },
+    sheetTitle: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: colors.text,
+      flex: 1,
+    },
+    sheetCloseBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: isDark ? colors.surface : '#F1F5F4',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetBody: {
+      gap: 12,
+    },
+    sheetOptionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: isDark ? colors.surface : '#F4F7F6',
+      borderRadius: 16,
+      padding: 14,
+      gap: 14,
+      minHeight: 68,
+    },
+    sheetOptionIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      backgroundColor: accentSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetOptionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    sheetOptionSub: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    sheetHint: {
+      fontSize: 12.5,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      lineHeight: 18,
+      marginTop: 2,
+    },
+    sheetReceiptImg: {
+      width: '100%',
+      height: 260,
+      borderRadius: 16,
+      resizeMode: 'contain',
+      backgroundColor: isDark ? colors.surface : '#F4F7F6',
+    },
+    sheetActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginTop: 4,
+    },
+    secondarySheetBtn: {
+      flex: 1,
+      minHeight: 50,
+      borderRadius: 15,
+      backgroundColor: accentSoft,
+      borderWidth: 1,
+      borderColor: accentBorder,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+    },
+    secondarySheetBtnText: {
+      fontSize: 13.5,
+      fontWeight: '800',
+      color: accent,
+    },
+    methodCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: isDark ? colors.surface : '#F4F7F6',
+      padding: 14,
+      borderRadius: 16,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
+      minHeight: 68,
+    },
+    methodCardSelected: {
+      borderColor: accent,
+      backgroundColor: accentSoft,
+    },
+    methodCardDisabled: { opacity: 0.48 },
+    methodIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 12,
+      backgroundColor: colors.white,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: 12,
+    },
+    methodInfo: { flex: 1, marginRight: spacing.sm },
+    methodName: { fontSize: 14.5, color: colors.text, fontWeight: '800' },
+    methodDesc: { fontSize: 12, color: colors.textSecondary, marginTop: 2, lineHeight: 16 },
+    radio: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 2,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.white,
+    },
+    radioSelected: { borderColor: accent },
+    radioInner: { width: 11, height: 11, borderRadius: 6, backgroundColor: accent },
+    detailHeroAmountWrap: {
+      alignItems: 'center',
+      paddingVertical: 10,
+      gap: 6,
+    },
+    detailHeroAmount: {
+      fontSize: 26,
+      fontWeight: '900',
+      fontVariant: ['tabular-nums'],
+    },
+    detailStatusRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    detailStatusLabel: {
+      fontSize: 13.5,
+      fontWeight: '700',
+    },
+    detailList: {
+      backgroundColor: isDark ? colors.surface : '#F4F7F6',
+      borderRadius: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 4,
+    },
+    detailRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 12,
+      gap: 12,
+    },
+    detailKey: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      fontWeight: '600',
+    },
+    detailVal: {
+      fontSize: 13.5,
+      color: colors.text,
+      fontWeight: '800',
+      textAlign: 'right',
+      flexShrink: 1,
+    },
+    detailDivider: {
+      height: 1,
+      backgroundColor: colors.divider,
+    },
+    detailCloseCta: {
+      minHeight: 48,
+      borderRadius: 14,
+      backgroundColor: isDark ? colors.surface : '#F1F5F4',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 4,
+    },
+    detailCloseCtaText: {
+      fontSize: 14.5,
+      fontWeight: '800',
+      color: colors.text,
+    },
   });
 
 export default WalletHubScreen;
