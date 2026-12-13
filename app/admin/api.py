@@ -195,7 +195,10 @@ def _stats_payload() -> dict:
         active_orders = session.query(Order).filter(
             Order.status.in_(["new", "accepted", "in_progress"])
         ).count()
-        online_drivers = session.query(Driver).filter_by(is_online=True).count()
+        from app.services.driver_presence import get_driver_online_snapshot
+
+        presence = get_driver_online_snapshot(session)
+        online_drivers = presence["verified_online"]
 
         # Revenue today — only commission that was ACTUALLY collected (deducted from a
         # driver's balance). Orders taken by drivers on the free trial are never
@@ -273,6 +276,8 @@ def _stats_payload() -> dict:
             "orders_count": orders_count,
             "active_orders": active_orders,
             "online_drivers": online_drivers,
+            "offline_drivers": presence["verified_offline"],
+            "presence": presence,
             "pending_drivers_count": pending_drivers_count,
             "verified_drivers_count": verified_drivers_count,
             "pending_payments_count": pending_payments_count,
@@ -289,7 +294,7 @@ async def api_stats(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(_stats_payload))
 
 
-def _serialize_admin_driver_row(d: Driver) -> dict:
+def _serialize_admin_driver_row(d: Driver, ws_ids: set | None = None) -> dict:
     return {
         "id": d.id,
         "telegram_id": d.telegram_id,
@@ -303,7 +308,10 @@ def _serialize_admin_driver_row(d: Driver) -> dict:
         "car_color": d.car_color,
         "car_year": d.car_year,
         "balance": d.balance or 0,
-        "is_online": d.is_online,
+        "is_online": bool(d.is_online),
+        "ws_connected": bool(ws_ids and d.telegram_id and d.telegram_id in ws_ids),
+        "has_push_token": bool((d.push_token or "").strip()),
+        "online_since": _iso(d.online_since),
         "is_verified": d.is_verified,
         "is_blocked": d.is_blocked,
         "documents_submitted": d.documents_submitted,
@@ -321,10 +329,18 @@ def _serialize_admin_driver_row(d: Driver) -> dict:
 
 
 def _drivers_payload(page: int, per_page: int, q: str, filt: str) -> dict:
+    from app.services.driver_presence import (
+        get_driver_online_snapshot,
+        get_live_ws_driver_telegram_ids,
+    )
+
     session = get_session()
     try:
+        presence = get_driver_online_snapshot(session)
+        ws_ids = get_live_ws_driver_telegram_ids()
+
         counts = {
-            "all": session.query(Driver).count(),
+            "all": presence["total_drivers"],
             "pending": (
                 session.query(Driver)
                 .filter(
@@ -338,11 +354,9 @@ def _drivers_payload(page: int, per_page: int, q: str, filt: str) -> dict:
                 .filter(Driver.is_verified == True)  # noqa: E712
                 .count()
             ),
-            "online": (
-                session.query(Driver)
-                .filter(Driver.is_online == True)  # noqa: E712
-                .count()
-            ),
+            "online": presence["verified_online"],
+            "offline": presence["verified_offline"],
+            "offline_all": presence["all_offline"],
             "has_car": (
                 session.query(Driver)
                 .filter(
@@ -359,11 +373,7 @@ def _drivers_payload(page: int, per_page: int, q: str, filt: str) -> dict:
                 )
                 .count()
             ),
-            "blocked": (
-                session.query(Driver)
-                .filter(Driver.is_blocked == True)  # noqa: E712
-                .count()
-            ),
+            "blocked": presence["blocked_drivers"],
         }
 
         pending_rows = (
@@ -379,11 +389,27 @@ def _drivers_payload(page: int, per_page: int, q: str, filt: str) -> dict:
             .limit(50)
             .all()
         )
-        pending_items = [_serialize_admin_driver_row(d) for d in pending_rows]
+        pending_items = [_serialize_admin_driver_row(d, ws_ids) for d in pending_rows]
 
         query = session.query(Driver)
         if filt == "online":
-            query = query.filter(Driver.is_online == True)  # noqa: E712
+            query = query.filter(
+                Driver.is_verified == True,  # noqa: E712
+                (Driver.is_blocked == False) | (Driver.is_blocked.is_(None)),  # noqa: E712
+                Driver.is_online == True,  # noqa: E712
+            )
+        elif filt == "offline":
+            query = query.filter(
+                Driver.is_verified == True,  # noqa: E712
+                (Driver.is_blocked == False) | (Driver.is_blocked.is_(None)),  # noqa: E712
+                (Driver.is_online == False) | (Driver.is_online.is_(None)),  # noqa: E712
+            )
+        elif filt == "offline_all":
+            query = query.filter(
+                (Driver.is_online == False)  # noqa: E712
+                | (Driver.is_online.is_(None))
+                | (Driver.is_blocked == True)  # noqa: E712
+            )
         elif filt == "verified":
             query = query.filter(Driver.is_verified == True)  # noqa: E712
         elif filt == "pending":
@@ -420,8 +446,10 @@ def _drivers_payload(page: int, per_page: int, q: str, filt: str) -> dict:
             if q_clean.isdigit():
                 try:
                     num = int(q_clean)
-                    clauses.append(Driver.id == num)
-                    clauses.append(Driver.telegram_id == num)
+                    if num <= 2_147_483_647:
+                        clauses.append(Driver.id == num)
+                    if num <= 9_223_372_036_854_775_807:
+                        clauses.append(Driver.telegram_id == num)
                 except ValueError:
                     pass
             if len(digits) >= 4:
@@ -456,11 +484,12 @@ def _drivers_payload(page: int, per_page: int, q: str, filt: str) -> dict:
             .limit(per_page)
             .all()
         )
-        result = [_serialize_admin_driver_row(d) for d in drivers]
+        result = [_serialize_admin_driver_row(d, ws_ids) for d in drivers]
         return {
             "items": result,
             "pending_items": pending_items,
             "counts": counts,
+            "presence": presence,
             "total": total,
             "page": page,
             "per_page": per_page,
@@ -1806,11 +1835,21 @@ async def api_top_drivers(request: web.Request) -> web.Response:
 
 
 def _driver_detail_payload(driver_id: int) -> dict | None:
+    from app.services.driver_presence import get_live_ws_driver_telegram_ids
+
     session = get_session()
     try:
         d = session.query(Driver).filter_by(id=driver_id).first()
         if not d:
             return None
+        ws_ids = get_live_ws_driver_telegram_ids()
+        recent_payments = (
+            session.query(Payment)
+            .filter_by(driver_id=d.id)
+            .order_by(Payment.id.desc())
+            .limit(15)
+            .all()
+        )
         return {
             "id": d.id,
             "telegram_id": d.telegram_id,
@@ -1829,7 +1868,9 @@ def _driver_detail_payload(driver_id: int) -> dict | None:
             "rating": d.rating,
             "rating_count": d.rating_count or 0,
             "total_orders": d.total_orders or 0,
-            "is_online": d.is_online,
+            "is_online": bool(d.is_online),
+            "ws_connected": bool(d.telegram_id and d.telegram_id in ws_ids),
+            "online_since": _iso(d.online_since),
             "is_verified": d.is_verified,
             "is_blocked": d.is_blocked,
             "documents_submitted": d.documents_submitted,
@@ -1843,6 +1884,22 @@ def _driver_detail_payload(driver_id: int) -> dict | None:
             # The back sides are stored and included in the PDF but had no viewer.
             "has_license_back": bool(d.license_back_url),
             "has_tech_passport_back": bool(d.tech_passport_back_url),
+            "recent_payments": [
+                {
+                    "id": p.id,
+                    "amount": (
+                        0
+                        if (p.status == "pending" and int(p.amount or 0) < config.TOPUP_MIN_AMOUNT)
+                        else int(p.amount or 0)
+                    ),
+                    "provider": p.provider,
+                    "status": p.status,
+                    "has_receipt": bool(p.photo_file_id or p.telegram_file_id),
+                    "created_at": _iso(p.created_at),
+                    "processed_at": _iso(p.processed_at),
+                }
+                for p in recent_payments
+            ],
         }
     finally:
         session.close()
@@ -1960,23 +2017,92 @@ async def api_driver_photo(request: web.Request) -> web.Response:
 #
 # The money itself is NOT re-implemented here. `credit_driver_payment` (app/api/payments.py)
 # is the one shared primitive the Click webhook and both bot flows already use: it claims
-# the row (pending -> processing), grants the one-time 50% first-top-up bonus, credits the
-# balance and writes the BalanceTransaction under the unique ledger key
-# "payment:<id>:approved" — which is the database-level guarantee against a double credit
+# the row (pending -> processing), credits the balance and writes the BalanceTransaction
+# under the unique ledger key "payment:<id>:approved" — which is the database-level guarantee against a double credit
 # even if an operator taps the panel button while another taps the bot button.
 
 _PAYMENT_STATUSES = ("pending", "processing", "approved", "rejected", "cancelled")
 
 
-def _payments_payload(status_filter: str, page: int, per_page: int) -> dict:
+def _payments_payload(
+    status_filter: str,
+    page: int,
+    per_page: int,
+    q: str = "",
+    period: str = "all",
+    provider_filter: str = "all",
+) -> dict:
     session = get_session()
     try:
         from app.models import Payment
 
+        now = datetime.utcnow()
+        today_start = local_day_start_utc(now)
+        week_start = now - timedelta(days=7)
+        month_start = local_month_start_utc(now)
+
         query = session.query(Payment)
         if status_filter in _PAYMENT_STATUSES:
             query = query.filter(Payment.status == status_filter)
+
+        if provider_filter and provider_filter != "all":
+            query = query.filter(Payment.provider == provider_filter)
+
+        if period == "today":
+            query = query.filter(Payment.created_at >= today_start)
+        elif period == "week":
+            query = query.filter(Payment.created_at >= week_start)
+        elif period == "month":
+            query = query.filter(Payment.created_at >= month_start)
+
+        if q:
+            q_clean = q.lstrip("#").strip()
+            like = f"%{q_clean}%"
+            driver_clauses = [
+                func.lower(func.coalesce(Driver.first_name, "")).like(func.lower(like)),
+                func.lower(func.coalesce(Driver.last_name, "")).like(func.lower(like)),
+                func.coalesce(Driver.phone, "").like(like),
+                func.coalesce(Driver.contact_phone, "").like(like),
+                func.lower(func.coalesce(Driver.car_number, "")).like(func.lower(like)),
+            ]
+            digits = "".join(ch for ch in q_clean if ch.isdigit())
+            if len(digits) >= 4:
+                driver_clauses.append(func.coalesce(Driver.phone, "").like(f"%{digits}%"))
+                driver_clauses.append(func.coalesce(Driver.contact_phone, "").like(f"%{digits}%"))
+            if q_clean.isdigit():
+                try:
+                    num = int(q_clean)
+                    if num <= 2_147_483_647:
+                        driver_clauses.append(Driver.id == num)
+                    if num <= 9_223_372_036_854_775_807:
+                        driver_clauses.append(Driver.telegram_id == num)
+                except ValueError:
+                    pass
+            matched_driver_ids = [
+                row[0] for row in session.query(Driver.id).filter(or_(*driver_clauses)).all()
+            ]
+            pay_clauses = []
+            if matched_driver_ids:
+                pay_clauses.append(Payment.driver_id.in_(matched_driver_ids))
+            if q_clean.isdigit():
+                try:
+                    num = int(q_clean)
+                    if num <= 2_147_483_647:
+                        pay_clauses.append(Payment.id == num)
+                except ValueError:
+                    pass
+            if pay_clauses:
+                query = query.filter(or_(*pay_clauses))
+            else:
+                query = query.filter(Payment.id == -1)
+
         total = query.count()
+        filtered_approved_sum = int(
+            query.filter(Payment.status == "approved")
+            .with_entities(func.coalesce(func.sum(Payment.amount), 0))
+            .scalar()
+            or 0
+        )
         rows = (
             query.order_by(Payment.id.desc())
             .offset((page - 1) * per_page)
@@ -1991,19 +2117,24 @@ def _payments_payload(status_filter: str, page: int, per_page: int) -> dict:
         items = []
         for p in rows:
             d = drivers.get(p.driver_id)
+            car_text = (
+                f"{d.car_model or ''} {d.car_number or ''}".strip() or None
+                if d
+                else None
+            )
             items.append({
                 "id": p.id,
                 "driver_id": p.driver_id,
+                "driver_telegram_id": d.telegram_id if d else None,
                 "driver_name": (
                     (f"{d.first_name or ''} {d.last_name or ''}").strip() or None
                 ) if d else None,
                 "driver_phone": d.phone if d else None,
+                "driver_car": car_text,
                 "driver_balance": (d.balance or 0) if d else None,
                 "driver_blocked": bool(d.is_blocked) if d else None,
-                # Tells the operator up front that approving will add a 50% bonus.
-                "first_bonus_pending": (
-                    not bool(d.first_payment_bonus_granted) if d else False
-                ),
+                # First-top-up 50% bonus is disabled; kept as False for payload compatibility.
+                "first_bonus_pending": False,
                 "provider": p.provider,
                 "amount": (
                     0
@@ -2012,17 +2143,58 @@ def _payments_payload(status_filter: str, page: int, per_page: int) -> dict:
                 ),
                 "bonus_amount": p.bonus_amount or 0,
                 "status": p.status,
-                "has_receipt": bool(p.photo_file_id),
+                "has_receipt": bool(p.photo_file_id or p.telegram_file_id),
+                "receipt_archived": bool(p.telegram_file_id),
                 "created_at": _iso(p.created_at),
                 "processed_at": _iso(p.processed_at),
             })
-        pending_total = session.query(Payment).filter(Payment.status == "pending").count()
+
+        def _approved_stats(since: datetime | None):
+            sq = session.query(
+                func.count(Payment.id),
+                func.coalesce(func.sum(Payment.amount), 0),
+            ).filter(Payment.status == "approved")
+            if since is not None:
+                sq = sq.filter(func.coalesce(Payment.processed_at, Payment.created_at) >= since)
+            cnt, amt = sq.first() or (0, 0)
+            return int(cnt or 0), int(amt or 0)
+
+        today_cnt, today_sum = _approved_stats(today_start)
+        week_cnt, week_sum = _approved_stats(week_start)
+        month_cnt, month_sum = _approved_stats(month_start)
+        all_app_cnt, all_app_sum = _approved_stats(None)
+
+        status_counts = {
+            "all": int(session.query(func.count(Payment.id)).scalar() or 0),
+            "pending": int(
+                session.query(func.count(Payment.id)).filter(Payment.status == "pending").scalar() or 0
+            ),
+            "approved": all_app_cnt,
+            "rejected": int(
+                session.query(func.count(Payment.id)).filter(Payment.status == "rejected").scalar() or 0
+            ),
+            "cancelled": int(
+                session.query(func.count(Payment.id)).filter(Payment.status == "cancelled").scalar() or 0
+            ),
+        }
         return {
             "items": items,
             "total": total,
             "page": page,
             "per_page": per_page,
-            "pending_total": pending_total,
+            "pending_total": status_counts["pending"],
+            "counts": status_counts,
+            "summary": {
+                "today_count": today_cnt,
+                "today_total": today_sum,
+                "week_count": week_cnt,
+                "week_total": week_sum,
+                "month_count": month_cnt,
+                "month_total": month_sum,
+                "all_approved_count": all_app_cnt,
+                "all_approved_total": all_app_sum,
+                "filtered_approved_total": filtered_approved_sum,
+            },
         }
     finally:
         session.close()
@@ -2030,15 +2202,22 @@ def _payments_payload(status_filter: str, page: int, per_page: int) -> dict:
 
 @require_admin_api
 async def api_payments(request: web.Request) -> web.Response:
-    """GET /admin/api/payments?status=&page=&per_page= - manual top-up queue."""
-    status_filter = request.query.get("status", "pending")
+    """GET /admin/api/payments?status=&page=&per_page=&q=&period=&provider= - payment archive & queue."""
+    status_filter = (request.query.get("status") or "all").strip()
+    q = (request.query.get("q") or "").strip()[:100]
+    period = (request.query.get("period") or "all").strip()
+    provider_filter = (request.query.get("provider") or "all").strip()
     page, per_page = _page_params(request)
     return web.json_response(
-        await asyncio.to_thread(_payments_payload, status_filter, page, per_page)
+        await asyncio.to_thread(
+            _payments_payload, status_filter, page, per_page, q, period, provider_filter
+        )
     )
 
 
-def _approve_payment_in_db(payment_id: int, ip, user_agent) -> dict:
+def _approve_payment_in_db(
+    payment_id: int, ip, user_agent, override_amount: int | None = None
+) -> dict:
     """Approve one payment through the shared money primitive. Runs in a thread."""
     from app.api.payments import credit_driver_payment
     from app.models import Payment
@@ -2058,19 +2237,30 @@ def _approve_payment_in_db(payment_id: int, ip, user_agent) -> dict:
                 "body": {"error": f"To'lov allaqachon qayta ishlangan: {payment.status}"},
                 "status": 409,
             }
-        if int(payment.amount or 0) < config.TOPUP_MIN_AMOUNT:
+        if override_amount is not None:
+            if override_amount < config.TOPUP_MIN_AMOUNT or override_amount > config.TOPUP_MAX_AMOUNT:
+                return {
+                    "body": {
+                        "error": (
+                            f"Summa {config.TOPUP_MIN_AMOUNT:,} dan "
+                            f"{config.TOPUP_MAX_AMOUNT:,} so'mgacha bo'lishi kerak"
+                        ).replace(",", " ")
+                    },
+                    "status": 400,
+                }
+        elif int(payment.amount or 0) < config.TOPUP_MIN_AMOUNT:
             return {
                 "body": {
                     "error": (
-                        "Chek summasi aniqlanmagan. Telegram bot orqali "
-                        "«Summani kiritib tasdiqlash» tugmasidan tasdiqlang."
-                    )
+                        "Chek summasi aniqlanmagan. Iltimos, chekdagi aniq summani kiriting."
+                    ),
+                    "needs_amount": True,
                 },
                 "status": 400,
             }
         provider = payment.provider
 
-        credited = credit_driver_payment(session, payment)
+        credited = credit_driver_payment(session, payment, override_amount=override_amount)
         if not credited:
             # Another approval (bot button, or a second tab) won the pending->processing
             # claim, or the reaper cancelled the row. Nothing was credited here.
@@ -2216,7 +2406,7 @@ async def _notify_payment_outcome(request: web.Request, notify: dict) -> None:
     bot = request.app.get("bot")
     if bot and tg_id and notify.get("provider") == "manual_bot" and not notify.get("rejected"):
         total = (notify.get("amount") or 0) + (notify.get("bonus") or 0)
-        extra = " (+50% BONUS)" if notify.get("bonus") else ""
+        extra = f" (+{notify.get('bonus'):,} so'm bonus)".replace(",", " ") if notify.get("bonus") else ""
         try:
             await bot.send_message(
                 tg_id, f"✅ Balansingizga {total:,} so'm tushdi!{extra}".replace(",", " ")
@@ -2229,11 +2419,23 @@ async def _notify_payment_outcome(request: web.Request, notify: dict) -> None:
 async def api_approve_payment(request: web.Request) -> web.Response:
     """POST /admin/api/payments/{id}/approve - credit the driver via the shared primitive."""
     payment_id = int(request.match_info["id"])
+    override_amount: int | None = None
+    if request.can_read_body:
+        try:
+            raw_body = await request.read()
+            if raw_body:
+                import json as _json
+                body = _json.loads(raw_body.decode("utf-8"))
+                if isinstance(body, dict) and body.get("amount") not in (None, ""):
+                    override_amount = int(body["amount"])
+        except (ValueError, TypeError, UnicodeDecodeError):
+            return web.json_response({"error": "Summa noto'g'ri formatda"}, status=400)
     result = await asyncio.to_thread(
         _approve_payment_in_db,
         payment_id,
         client_ip(request),
         request.headers.get("User-Agent", ""),
+        override_amount,
     )
     if result.get("notify"):
         await _notify_payment_outcome(request, result["notify"])
@@ -2257,12 +2459,14 @@ async def api_reject_payment(request: web.Request) -> web.Response:
 
 @require_admin_api
 async def api_payment_receipt(request: web.Request) -> web.Response:
-    """GET /admin/api/payments/{id}/receipt - the proof image the driver submitted.
+    """GET /admin/api/payments/{id}/receipt - the archived proof image the driver submitted.
 
-    Receipts are never publicly servable (`_sensitive_legacy_filename` 404s any `topup_*`
-    file on the public route), so the bytes are streamed here behind admin auth.
+    Receipts are never publicly servable, so bytes are streamed here behind admin auth.
+    Prefers local private disk storage for manual_app and transparently falls back to the
+    archived Telegram file_id if the container filesystem was recycled.
     """
     payment_id = int(request.match_info["id"])
+    is_download = request.query.get("download") == "1"
 
     def _lookup():
         from app.models import Payment
@@ -2270,38 +2474,42 @@ async def api_payment_receipt(request: web.Request) -> web.Response:
         session = get_session()
         try:
             p = session.query(Payment).filter_by(id=payment_id).first()
-            return (p.photo_file_id, p.provider) if p else None
+            return (p.photo_file_id, p.telegram_file_id, p.provider) if p else None
         finally:
             session.close()
 
     found = await asyncio.to_thread(_lookup)
     if found is None:
         return web.json_response({"error": "To'lov topilmadi"}, status=404)
-    stored, provider = found
-    if not stored:
+    stored, tg_file_id, provider = found
+    if not stored and not tg_file_id:
         return web.json_response({"error": "Kvitansiya yo'q"}, status=404)
 
+    disp = "attachment" if is_download else "inline"
     headers = {
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": f'inline; filename="receipt_{payment_id}"',
+        "Content-Disposition": f'{disp}; filename="receipt_{payment_id}.jpg"',
     }
-    if provider == "manual_app":
+    if provider == "manual_app" and stored:
         from app.api.uploads import resolve_upload_path
 
         fpath = resolve_upload_path(stored)
         if fpath and fpath.exists() and fpath.is_file():
             return web.FileResponse(fpath, headers=headers)
+
+    # Fallback to Telegram archive (handles manual_bot AND manual_app after disk resets).
+    fallback_tg_id = tg_file_id or (stored if provider == "manual_bot" else None)
+    if not fallback_tg_id:
         return web.json_response({"error": "Kvitansiya fayli topilmadi"}, status=404)
 
-    # manual_bot stores a Telegram file_id.
     bot = request.app.get("bot")
     if not bot:
         return web.json_response(
-            {"error": "Kvitansiya Telegram'da saqlangan, bot ulanmagan"}, status=404
+            {"error": "Kvitansiya Telegram arxivida saqlangan, bot ulanmagan"}, status=404
         )
     try:
-        tg_file = await bot.get_file(stored)
+        tg_file = await bot.get_file(fallback_tg_id)
         data = await tg_file.download_as_bytearray()
         return web.Response(body=bytes(data), content_type="image/jpeg", headers=headers)
     except Exception:

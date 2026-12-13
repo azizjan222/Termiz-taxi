@@ -24,6 +24,8 @@ BTN_SHARE_LOCATION = "📍 Lokatsiyani yuborish"
 BTN_OTHER_MODEL = "✏️ Boshqa model"
 
 # Admin menu labels.
+BTN_ADMIN_ONLINE = "🟢 Onlayn / Oflayn"
+BTN_ADMIN_PAYMENTS = "💳 To'lovlar tarixi"
 BTN_ADMIN_STATS = "📊 Statistika"
 BTN_ADMIN_BROADCAST = "📢 Rassilka"
 BTN_ADMIN_EXPORT = "📄 Excel Export"
@@ -48,6 +50,7 @@ def main_menu() -> ReplyKeyboardMarkup:
 def admin_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         [
+            [KeyboardButton(BTN_ADMIN_ONLINE), KeyboardButton(BTN_ADMIN_PAYMENTS)],
             [KeyboardButton(BTN_ADMIN_STATS), KeyboardButton(BTN_ADMIN_BROADCAST)],
             [KeyboardButton(BTN_ADMIN_EXPORT), KeyboardButton(BTN_ADMIN_BAN)],
             [KeyboardButton(BTN_ADMIN_UNBAN), KeyboardButton(BTN_ADMIN_MAINTENANCE)],

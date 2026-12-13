@@ -1069,16 +1069,27 @@ async def get_payment_receipt(request: web.Request) -> web.Response:
             id=payment_id, driver_id=driver.id, provider="manual_app"
         ).first()
         stored_path = payment.photo_file_id if payment else None
+        tg_file_id = payment.telegram_file_id if payment else None
     finally:
         session.close()
-    from app.api.uploads import resolve_upload_path
-    path = resolve_upload_path(stored_path)
-    if not path or not path.exists() or not path.is_file():
-        return web.Response(status=404)
-    return web.FileResponse(path, headers={
+    headers = {
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
-    })
+    }
+    from app.api.uploads import resolve_upload_path
+    path = resolve_upload_path(stored_path)
+    if path and path.exists() and path.is_file():
+        return web.FileResponse(path, headers=headers)
+    # Fallback to archived Telegram file_id if local disk file is no longer present.
+    bot = request.app.get("bot")
+    if tg_file_id and bot is not None:
+        try:
+            tg_file = await bot.get_file(tg_file_id)
+            data = await tg_file.download_as_bytearray()
+            return web.Response(body=bytes(data), content_type="image/jpeg", headers=headers)
+        except Exception:
+            logger.warning("Driver receipt Telegram fallback failed for payment %s", payment_id)
+    return web.Response(status=404)
 
 
 def cleanup_expired_pending_payments(now: datetime | None = None) -> int:
@@ -1499,12 +1510,26 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
                     f"{ai_note}"
                 )
                 with open(file_path, "rb") as photo:
-                    await bot.send_photo(
+                    sent_msg = await bot.send_photo(
                         config.ADMIN_ID,
                         photo=photo,
                         caption=audit_caption,
                         parse_mode="HTML",
                     )
+                if sent_msg and getattr(sent_msg, "photo", None):
+                    tg_fid = sent_msg.photo[-1].file_id
+                    if tg_fid:
+                        s_arch = get_session()
+                        try:
+                            s_arch.query(Payment).filter_by(id=payment_id).update(
+                                {Payment.telegram_file_id: tg_fid},
+                                synchronize_session=False,
+                            )
+                            s_arch.commit()
+                        except Exception:
+                            s_arch.rollback()
+                        finally:
+                            s_arch.close()
             except Exception as e:
                 logger.warning("AI auto-topup admin audit photo failed for payment %s: %s", payment_id, e)
 
@@ -1631,13 +1656,27 @@ async def topup_with_screenshot(request: web.Request) -> web.Response:
             f"{ai_note}"
         )
         with open(file_path, "rb") as photo:
-            await bot.send_photo(
+            sent_msg = await bot.send_photo(
                 config.ADMIN_ID,
                 photo=photo,
                 caption=caption,
                 reply_markup=keyboard,
                 parse_mode="HTML",
             )
+        if sent_msg and getattr(sent_msg, "photo", None):
+            tg_fid = sent_msg.photo[-1].file_id
+            if tg_fid:
+                s_arch = get_session()
+                try:
+                    s_arch.query(Payment).filter_by(id=payment_id).update(
+                        {Payment.telegram_file_id: tg_fid},
+                        synchronize_session=False,
+                    )
+                    s_arch.commit()
+                except Exception:
+                    s_arch.rollback()
+                finally:
+                    s_arch.close()
     except Exception as e:
         logger.exception(f"topup send_photo to admin failed: {e}")
         cleaned = _delete_pending_payment_artifacts(payment_id, file_path)

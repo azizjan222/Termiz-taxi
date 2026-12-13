@@ -235,10 +235,11 @@ def _apply_schema_migrations() -> int:
         # One-time code the bot sends after contact sharing (app login).
         ("telegram_auth_sessions", "login_code", "VARCHAR(10)"),
         ("telegram_auth_sessions", "code_attempts", "INTEGER DEFAULT 0"),
-        # Payment provider isolation / duplicate-receipt protection
+        # Payment provider isolation / duplicate-receipt protection / permanent receipt archive
         ("payments", "provider", "VARCHAR(20) DEFAULT 'manual_app'"),
         ("payments", "provider_transaction_id", "VARCHAR(100)"),
         ("payments", "receipt_sha256", "VARCHAR(64)"),
+        ("payments", "telegram_file_id", "VARCHAR(200)"),
         # Bonus ledger idempotency
         ("bonus_transactions", "idempotency_key", "VARCHAR(120)"),
         # Expo push receipt id. A ticket only means Expo ACCEPTED the message; whether FCM

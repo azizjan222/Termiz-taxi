@@ -120,20 +120,19 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             provider_transaction_id=photo,
             amount=amount,
             photo_file_id=photo,
+            telegram_file_id=photo,
             status="pending",
         )
         session.add(payment)
         session.commit()
         session.refresh(payment)
         payment_id = payment.id
-        first_bonus = not bool(driver.first_payment_bonus_granted)
     finally:
         session.close()
 
-    bonus_note = "🎁 BIRINCHI TO'LOV!" if first_bonus else ""
     safe_first = html.escape(update.effective_user.first_name or "Haydovchi")
     caption = (
-        f"🧾 <b>YANGI TO'LOV</b> {bonus_note}\n"
+        f"🧾 <b>YANGI TO'LOV</b>\n"
         f"👤 <a href='tg://user?id={uid}'>{safe_first}</a>\n"
         f"🆔 <code>{uid}</code>\n"
         f"📞 {html.escape(store.get_driver_phone(uid) or '')}\n"
@@ -226,7 +225,7 @@ async def approve_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             session.commit()
             total = amount + bonus
-            extra = " (+50% BONUS)" if bonus else ""
+            extra = f" (+{money(bonus)} so'm bonus)" if bonus else ""
             await _safe_caption(query, f"✅ TASDIQLANDI{extra}")
             if driver and driver.telegram_id:
                 try:
@@ -359,7 +358,7 @@ async def approve_app_topup(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     await notify_balance_topup(session, drv_id, amount, bonus)
             except Exception:
                 pass
-            extra = f" (+50% bonus: {money(bonus)} so'm)" if bonus else ""
+            extra = f" (+{money(bonus)} so'm bonus)" if bonus else ""
             if (
                 override_amount is not None
                 and override_amount != requested_amount
@@ -562,7 +561,7 @@ async def handle_admin_edit_payment_amount(update: Update, context: ContextTypes
                 pass
         if provider == "manual_bot" and driver and driver.telegram_id:
             total = amount + bonus
-            extra = " (+50% BONUS)" if bonus else ""
+            extra = f" (+{money(bonus)} so'm bonus)" if bonus else ""
             try:
                 await context.bot.send_message(
                     driver.telegram_id,
@@ -575,7 +574,7 @@ async def handle_admin_edit_payment_amount(update: Update, context: ContextTypes
         # Update original receipt photo caption so the inline buttons are removed
         caption_meta = context.user_data.pop("edit_payment_caption_meta", None)
         context.user_data.pop("admin_state", None)
-        extra_str = f" (+50% bonus: {money(bonus)} so'm)" if bonus else ""
+        extra_str = f" (+{money(bonus)} so'm bonus)" if bonus else ""
         suffix = (
             f"✅ Tasdiqlandi (tuzatildi: +{money(amount)} so'm{extra_str} — avval {money(requested_amount)} so'm)"
             if requested_amount > 0 and amount != requested_amount

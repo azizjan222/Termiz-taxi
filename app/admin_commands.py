@@ -1,8 +1,12 @@
 """Admin Telegram commands for managing apps via bot."""
+from datetime import datetime, timedelta
 from html import escape
+import logging
+import math
 
 from sqlalchemy import func
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from app import config
@@ -20,8 +24,18 @@ from app.models import (
 )
 from app.services import notify_i18n as nt
 from app.services import rewards
+from app.services.driver_presence import (
+    get_driver_online_snapshot,
+    get_live_ws_driver_telegram_ids,
+)
 from app.services.push import send_push, send_push_bulk
-from app.utils.timefmt import local_day_start_utc, local_month_start_utc
+from app.utils.timefmt import (
+    UZ_TZ_OFFSET,
+    local_day_start_utc,
+    local_month_start_utc,
+)
+
+logger = logging.getLogger("sarixgo.admin_commands")
 
 
 def is_admin(uid: int) -> bool:
@@ -29,7 +43,19 @@ def is_admin(uid: int) -> bool:
 
 
 def fmt(n: int) -> str:
-    return f"{n:,}".replace(",", " ")
+    return f"{int(n or 0):,}".replace(",", " ")
+
+
+def _fmt_uz_dt(dt: datetime | None) -> str:
+    if not dt:
+        return "—"
+    return (dt + UZ_TZ_OFFSET).strftime("%d.%m.%Y %H:%M")
+
+
+def _fmt_uz_short(dt: datetime | None) -> str:
+    if not dt:
+        return "—"
+    return (dt + UZ_TZ_OFFSET).strftime("%d.%m %H:%M")
 
 
 
@@ -50,15 +76,13 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
 
-    from datetime import datetime, timedelta
-
     now = datetime.utcnow()
     week_start = now - timedelta(days=7)
     month_start = now - timedelta(days=30)
 
     with DbContext() as session:
-        drivers_count = session.query(Driver).count()
-        active_drivers = session.query(Driver).filter_by(is_online=True).count()
+        presence = get_driver_online_snapshot(session)
+        drivers_count = presence["total_drivers"]
         users_count = session.query(User).count()
         total_orders = session.query(Order).count()
         completed = session.query(Order).filter_by(status="completed").count()
@@ -103,12 +127,17 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
             Order.created_at >= month_start,
         ).count()
 
-        total_balance = session.query(Driver).all()
-        balance_sum = sum(d.balance or 0 for d in total_balance)
+        balance_sum = int(
+            session.query(func.coalesce(func.sum(Driver.balance), 0)).scalar() or 0
+        )
 
     text = (
         f"📊 <b>UMUMIY STATISTIKA</b>\n\n"
-        f"👨‍✈️ Haydovchilar: <b>{drivers_count}</b> ta (🟢 Onlayn: {active_drivers})\n"
+        f"👨‍✈️ Haydovchilar: <b>{drivers_count}</b> ta (✅ {presence['verified_active_total']} tasdiqlangan)\n"
+        f"   🟢 Onlayn yoqilgan: <b>{presence['verified_online']}</b> ta "
+        f"(⚡ Ilova ochiq: <b>{presence['live_ws_online']}</b> · 🔔 Push: <b>{presence['online_push_ready']}</b>)\n"
+        f"   ⚪ Onlayn yoqilmagan: <b>{presence['verified_offline']}</b> ta "
+        f"(barchasi oflayn: {presence['all_offline']} ta)\n"
         f"👤 Yo'lovchilar (ilova): <b>{users_count}</b> ta\n\n"
         f"📅 <b>BUGUN</b>\n"
         f"   🚕 Jami zakas: <b>{today_orders}</b> ta\n"
@@ -122,10 +151,15 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"📊 <b>UMUMIY (Barcha vaqt)</b>\n"
         f"   🚕 Jami: <b>{total_orders}</b> | ✅ Yakunlangan: <b>{completed}</b>\n"
         f"   ❌ Otkaz (bekor): <b>{cancelled}</b> | 🟡 Faol: <b>{active_orders}</b>\n\n"
-        f"💰 <b>Umumiy balans:</b> {fmt(balance_sum)} so'm"
+        f"💰 <b>Umumiy balans:</b> {fmt(balance_sum)} so'm\n"
+        f"🕒 <i>Jonli holat: {presence['as_of_local']}</i>"
     )
 
     keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("🟢 Onlayn / Oflayn", callback_data="adm_onl:online:1"),
+            InlineKeyboardButton("💳 To'lovlar arxivi", callback_data="adm_pay:all:1"),
+        ],
         [
             InlineKeyboardButton("👨‍✈️ Haydovchilar", callback_data="adm_drivers"),
             InlineKeyboardButton("👤 Yo'lovchilar", callback_data="adm_users"),
@@ -518,39 +552,319 @@ async def cmd_history(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(text, parse_mode="HTML")
 
 
-# ============ /payments - Pending to'lovlar ============
+# ============ /payments - To'lovlar tarixi va cheklar arxivi ============
+_PAYMENT_STATUS_LABELS = {
+    "pending": ("⏳", "Kutilmoqda"),
+    "approved": ("✅", "Tasdiqlangan"),
+    "rejected": ("❌", "Rad etilgan"),
+}
+
+_PAYMENT_PROVIDER_LABELS = {
+    "manual_app": "📱 Ilova",
+    "manual_bot": "🤖 Telegram",
+    "atmos": "💳 Atmos",
+    "click": "💳 Click",
+}
+
+_PAYMENTS_PER_PAGE = 6
+
+
+def _payment_has_receipt(payment: Payment) -> bool:
+    return bool((payment.telegram_file_id or "").strip() or (payment.photo_file_id or "").strip())
+
+
+def _render_payments_archive(
+    status_filter: str = "all",
+    page: int = 1,
+) -> tuple[str, InlineKeyboardMarkup]:
+    """Render paginated payment history + receipt archive summary for Telegram admin."""
+    if status_filter not in ("all", "pending", "approved", "rejected"):
+        status_filter = "all"
+    page = max(1, int(page or 1))
+
+    today_start = local_day_start_utc()
+    week_start = datetime.utcnow() - timedelta(days=7)
+    month_start = local_month_start_utc()
+
+    with DbContext() as session:
+        total_all = int(session.query(func.count(Payment.id)).scalar() or 0)
+        pending_count = int(
+            session.query(func.count(Payment.id)).filter(Payment.status == "pending").scalar() or 0
+        )
+        approved_count = int(
+            session.query(func.count(Payment.id)).filter(Payment.status == "approved").scalar() or 0
+        )
+        rejected_count = int(
+            session.query(func.count(Payment.id)).filter(Payment.status == "rejected").scalar() or 0
+        )
+
+        def _approved_sum_since(since: datetime | None) -> tuple[int, int]:
+            q = session.query(
+                func.count(Payment.id),
+                func.coalesce(func.sum(Payment.amount), 0),
+            ).filter(Payment.status == "approved")
+            if since is not None:
+                q = q.filter(
+                    func.coalesce(Payment.processed_at, Payment.created_at) >= since
+                )
+            cnt, total = q.first() or (0, 0)
+            return int(cnt or 0), int(total or 0)
+
+        today_cnt, today_sum = _approved_sum_since(today_start)
+        week_cnt, week_sum = _approved_sum_since(week_start)
+        month_cnt, month_sum = _approved_sum_since(month_start)
+        _, all_approved_sum = _approved_sum_since(None)
+
+        q = session.query(Payment)
+        if status_filter != "all":
+            q = q.filter(Payment.status == status_filter)
+
+        filtered_total = int(q.count() or 0)
+        total_pages = max(1, math.ceil(filtered_total / _PAYMENTS_PER_PAGE))
+        if page > total_pages:
+            page = total_pages
+        offset = (page - 1) * _PAYMENTS_PER_PAGE
+
+        rows = (
+            q.order_by(Payment.created_at.desc(), Payment.id.desc())
+            .offset(offset)
+            .limit(_PAYMENTS_PER_PAGE)
+            .all()
+        )
+
+        driver_ids = {p.driver_id for p in rows if p.driver_id}
+        drivers_by_id = {}
+        if driver_ids:
+            for drv in session.query(Driver).filter(Driver.id.in_(driver_ids)).all():
+                drivers_by_id[drv.id] = drv
+
+        items = []
+        for p in rows:
+            drv = drivers_by_id.get(p.driver_id)
+            driver_name = " ".join(
+                part for part in (getattr(drv, "first_name", None), getattr(drv, "last_name", None)) if part
+            ).strip() or f"Haydovchi #{p.driver_id}"
+            raw_amount = int(p.amount or 0)
+            display_amount = (
+                0
+                if (p.status == "pending" and raw_amount < config.TOPUP_MIN_AMOUNT)
+                else raw_amount
+            )
+            items.append({
+                "id": p.id,
+                "amount": display_amount,
+                "status": p.status or "pending",
+                "provider": p.provider or "manual_app",
+                "created_at": p.created_at,
+                "processed_at": p.processed_at,
+                "has_receipt": _payment_has_receipt(p),
+                "driver_name": driver_name,
+                "driver_phone": getattr(drv, "phone", None) or "—",
+                "driver_car": getattr(drv, "car_number", None) or "",
+            })
+
+    filter_titles = {
+        "all": "Barchasi",
+        "pending": "⏳ Kutilmoqda",
+        "approved": "✅ Tasdiqlangan",
+        "rejected": "❌ Rad etilgan",
+    }
+
+    lines = [
+        "💳 <b>TO'LOVLAR TARIXI VA CHEKLAR ARXIVI</b>",
+        "",
+        f"📅 Bugun: <b>{fmt(today_sum)} so'm</b> ({today_cnt} ta)",
+        f"📆 Oxirgi 7 kun: <b>{fmt(week_sum)} so'm</b> ({week_cnt} ta)",
+        f"🗓 Bu oy: <b>{fmt(month_sum)} so'm</b> ({month_cnt} ta)",
+        f"🏦 Jami arxiv: <b>{fmt(all_approved_sum)} so'm</b> (✅ {approved_count} · ⏳ {pending_count} · ❌ {rejected_count})",
+        "",
+        f"📂 <b>Filtr:</b> {filter_titles[status_filter]} ({filtered_total} ta) · Sahifa {page}/{total_pages}",
+        "",
+    ]
+
+    if not items:
+        lines.append("<i>Bu filtr bo'yicha to'lovlar topilmadi.</i>")
+    else:
+        for it in items:
+            st_icon, st_label = _PAYMENT_STATUS_LABELS.get(it["status"], ("•", it["status"]))
+            src_label = _PAYMENT_PROVIDER_LABELS.get(it["provider"], escape(str(it["provider"])))
+            amt_str = f"<b>{fmt(it['amount'])} so'm</b>" if it["amount"] > 0 else "<i>Summa kiritilmagan</i>"
+            car_part = f" · 🚗 {escape(it['driver_car'])}" if it["driver_car"] else ""
+            rcpt_tag = " · 🧾 Chek bor" if it["has_receipt"] else ""
+            lines.append(
+                f"{st_icon} <b>#{it['id']}</b> — {amt_str} ({src_label}){rcpt_tag}\n"
+                f"   👨‍✈️ {escape(it['driver_name'])} · 📞 {escape(str(it['driver_phone']))}{car_part}\n"
+                f"   🕒 Yuborilgan: <code>{_fmt_uz_dt(it['created_at'])}</code>"
+            )
+            if it["processed_at"]:
+                lines.append(
+                    f"   {st_icon} {st_label}: <code>{_fmt_uz_dt(it['processed_at'])}</code>"
+                )
+            lines.append("")
+
+    # Build inline keyboard
+    def _tab_label(key: str, label: str, count: int) -> str:
+        prefix = "• " if status_filter == key else ""
+        return f"{prefix}{label} ({count})"
+
+    kb_rows = [
+        [
+            InlineKeyboardButton(_tab_label("all", "Barchasi", total_all), callback_data="adm_pay:all:1"),
+            InlineKeyboardButton(_tab_label("pending", "⏳ Kutilmoqda", pending_count), callback_data="adm_pay:pending:1"),
+        ],
+        [
+            InlineKeyboardButton(_tab_label("approved", "✅ Tasdiqlangan", approved_count), callback_data="adm_pay:approved:1"),
+            InlineKeyboardButton(_tab_label("rejected", "❌ Rad", rejected_count), callback_data="adm_pay:rejected:1"),
+        ],
+    ]
+
+    # Receipt preview buttons for items on this page
+    rcpt_buttons = [
+        InlineKeyboardButton(f"🧾 Chek #{it['id']}", callback_data=f"adm_rcpt:{it['id']}")
+        for it in items
+        if it["has_receipt"]
+    ]
+    for i in range(0, len(rcpt_buttons), 2):
+        kb_rows.append(rcpt_buttons[i:i + 2])
+
+    # Pagination row
+    nav_row = []
+    if page > 1:
+        nav_row.append(InlineKeyboardButton("◀️ Oldingi", callback_data=f"adm_pay:{status_filter}:{page - 1}"))
+    nav_row.append(InlineKeyboardButton(f"🔄 Yangilash ({page}/{total_pages})", callback_data=f"adm_pay:{status_filter}:{page}"))
+    if page < total_pages:
+        nav_row.append(InlineKeyboardButton("Keyingi ▶️", callback_data=f"adm_pay:{status_filter}:{page + 1}"))
+    kb_rows.append(nav_row)
+
+    return "\n".join(lines).strip(), InlineKeyboardMarkup(kb_rows)
+
+
+async def _send_archived_receipt(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    payment_id: int,
+) -> None:
+    """Send archived payment receipt photo + full metadata to admin."""
+    if not update.effective_user or not is_admin(update.effective_user.id):
+        return
+
+    with DbContext() as session:
+        p = session.query(Payment).filter_by(id=payment_id).first()
+        if not p:
+            await update.effective_message.reply_text(f"❌ To'lov #{payment_id} topilmadi.")
+            return
+        drv = session.query(Driver).filter_by(id=p.driver_id).first()
+        driver_name = " ".join(
+            part for part in (getattr(drv, "first_name", None), getattr(drv, "last_name", None)) if part
+        ).strip() or f"Haydovchi #{p.driver_id}"
+        driver_phone = getattr(drv, "phone", None) or "—"
+        driver_car = getattr(drv, "car_number", None) or "—"
+        driver_tg = getattr(drv, "telegram_id", None)
+        p_id = p.id
+        raw_amount = int(p.amount or 0)
+        p_status = p.status or "pending"
+        p_amount = (
+            0
+            if (p_status == "pending" and raw_amount < config.TOPUP_MIN_AMOUNT)
+            else raw_amount
+        )
+        p_provider = p.provider or "manual_app"
+        p_created = p.created_at
+        p_processed = p.processed_at
+        p_tg_file_id = (p.telegram_file_id or "").strip()
+        p_photo_ref = (p.photo_file_id or "").strip()
+
+    st_icon, st_label = _PAYMENT_STATUS_LABELS.get(p_status, ("•", p_status))
+    src_label = _PAYMENT_PROVIDER_LABELS.get(p_provider, escape(str(p_provider)))
+    amt_str = f"{fmt(p_amount)} so'm" if p_amount > 0 else "Summa kiritilmagan"
+
+    caption = (
+        f"🧾 <b>ARXIV CHEK #{p_id}</b>\n\n"
+        f"👨‍✈️ Haydovchi: <b>{escape(driver_name)}</b>\n"
+        f"📞 Telefon: <code>{escape(str(driver_phone))}</code>\n"
+        f"🚗 Mashina: {escape(str(driver_car))}\n"
+        f"🆔 Telegram ID: <code>{driver_tg or '—'}</code>\n\n"
+        f"💰 Summa: <b>{amt_str}</b>\n"
+        f"📌 Holat: {st_icon} <b>{st_label}</b>\n"
+        f"📲 Manba: {src_label}\n"
+        f"🕒 Yuborilgan: <code>{_fmt_uz_dt(p_created)}</code>\n"
+        f"📅 Qayta ishlangan: <code>{_fmt_uz_dt(p_processed)}</code>"
+    )
+
+    chat_id = update.effective_chat.id
+
+    # 1. Try permanent Telegram cloud file_id first
+    if p_tg_file_id:
+        try:
+            await context.bot.send_photo(
+                chat_id=chat_id,
+                photo=p_tg_file_id,
+                caption=caption,
+                parse_mode="HTML",
+            )
+            return
+        except Exception as err:
+            logger.warning("Archived receipt #%s telegram_file_id send failed: %s", p_id, err)
+
+    # 2. Try local confined receipt path or legacy Telegram file_id in photo_file_id
+    if p_photo_ref:
+        is_local_ref = (
+            p_photo_ref.startswith("/")
+            or p_photo_ref.startswith("private/")
+            or p_photo_ref.startswith("uploads/")
+            or "/" in p_photo_ref
+        )
+        if not is_local_ref:
+            try:
+                sent = await context.bot.send_photo(
+                    chat_id=chat_id,
+                    photo=p_photo_ref,
+                    caption=caption,
+                    parse_mode="HTML",
+                )
+                if sent and sent.photo:
+                    with DbContext() as session:
+                        row = session.query(Payment).filter_by(id=p_id).first()
+                        if row and not row.telegram_file_id:
+                            row.telegram_file_id = sent.photo[-1].file_id
+                return
+            except Exception as err:
+                logger.warning("Archived receipt #%s photo_file_id send failed: %s", p_id, err)
+        else:
+            from app.api.uploads import resolve_upload_path
+            fpath = resolve_upload_path(p_photo_ref)
+            if fpath and fpath.is_file():
+                try:
+                    with open(fpath, "rb") as fh:
+                        sent = await context.bot.send_photo(
+                            chat_id=chat_id,
+                            photo=fh,
+                            caption=caption,
+                            parse_mode="HTML",
+                        )
+                    # Backfill permanent Telegram cloud archive ID
+                    if sent and sent.photo:
+                        with DbContext() as session:
+                            row = session.query(Payment).filter_by(id=p_id).first()
+                            if row and not row.telegram_file_id:
+                                row.telegram_file_id = sent.photo[-1].file_id
+                    return
+                except Exception as err:
+                    logger.warning("Archived receipt #%s local file send failed: %s", p_id, err)
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=caption + "\n\n⚠️ <i>Chek rasmi fayli topilmadi (eski to'lov yoki cheksiz usul).</i>",
+        parse_mode="HTML",
+    )
+
+
 async def cmd_payments(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
 
-    with DbContext() as session:
-        pending = session.query(Payment).filter_by(status="pending").order_by(
-            Payment.created_at.desc()
-        ).limit(10).all()
-        approved_count = session.query(Payment).filter_by(status="approved").count()
-        approved_total = sum(
-            p.amount for p in session.query(Payment).filter_by(status="approved").all()
-        )
-
-    text = (
-        f"💳 <b>TO'LOVLAR</b>\n\n"
-        f"⏳ Kutilmoqda: {len(pending)}\n"
-        f"✅ Tasdiqlangan: {approved_count}\n"
-        f"💰 Jami tasdiqlangan: {fmt(approved_total)} so'm\n\n"
-    )
-
-    if pending:
-        text += "<b>⏳ Kutilayotgan to'lovlar:</b>\n\n"
-        for p in pending:
-            with DbContext() as s:
-                d = s.query(Driver).filter_by(id=p.driver_id).first()
-            text += (
-                f"💵 #{p.id} - {fmt(p.amount)} so'm\n"
-                f"   👨‍✈️ {d.first_name if d else '?'} ({d.phone if d else '?'})\n"
-                f"   📅 {p.created_at.strftime('%H:%M %d.%m') if p.created_at else '?'}\n\n"
-            )
-
-    await update.effective_message.reply_text(text, parse_mode="HTML")
+    text, markup = _render_payments_archive("all", 1)
+    await update.effective_message.reply_text(text, parse_mode="HTML", reply_markup=markup)
 
 
 # ============ /versiya - Majburiy yangilash versiyasi ============
@@ -637,9 +951,9 @@ async def cmd_admin_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/users - Yo'lovchilar\n"
         "/orders - Faol zakaslar\n"
         "/history - Oxirgi tarix\n"
-        "/payments - Kutilayotgan to'lovlar\n"
+        "/payments - To'lovlar tarixi va cheklar arxivi\n"
         "/export - Haydovchilar + balans PDF yuklab olish\n"
-        "/online_drivers - Onlayn haydovchilar\n"
+        "/online_drivers - Jonli Onlayn / Oflayn haydovchilar\n"
         "/active_orders - Faol zakaslar (new/accepted)\n"
         "/revenue - Bugungi va oylik daromad\n"
         "/top_drivers - Top 10 haydovchilar\n\n"
@@ -671,14 +985,60 @@ async def cmd_admin_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle adm_* callback queries."""
     query = update.callback_query
-    if not is_admin(query.from_user.id):
-        await query.answer("Faqat admin")
+    if not query or not query.from_user or not is_admin(query.from_user.id):
+        if query:
+            await query.answer("⛔ Faqat admin", show_alert=True)
         return
+
+    data = query.data or ""
+
+    # Paginated payment history & receipt archive
+    if data.startswith("adm_pay:"):
+        parts = data.split(":")
+        status_filter = parts[1] if len(parts) > 1 else "all"
+        try:
+            page = int(parts[2]) if len(parts) > 2 else 1
+        except ValueError:
+            page = 1
+        text, markup = _render_payments_archive(status_filter, page)
+        await query.answer("🔄 Yangilandi")
+        try:
+            await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
+        except BadRequest as err:
+            if "not modified" not in str(err).lower():
+                logger.warning("adm_pay edit failed: %s", err)
+        return
+
+    # Send archived receipt image + full metadata
+    if data.startswith("adm_rcpt:"):
+        raw_id = data.split(":", 1)[1]
+        if not raw_id.isdigit():
+            await query.answer("❌ Noto'g'ri chek ID", show_alert=True)
+            return
+        await query.answer("🧾 Chek yuklanmoqda...")
+        await _send_archived_receipt(update, context, int(raw_id))
+        return
+
+    # Live Online / Offline driver monitor
+    if data.startswith("adm_onl:"):
+        parts = data.split(":")
+        tab = parts[1] if len(parts) > 1 else "online"
+        try:
+            page = int(parts[2]) if len(parts) > 2 else 1
+        except ValueError:
+            page = 1
+        text, markup = _render_live_drivers(tab, page)
+        await query.answer("🔄 Jonli yangilandi")
+        try:
+            await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
+        except BadRequest as err:
+            if "not modified" not in str(err).lower():
+                logger.warning("adm_onl edit failed: %s", err)
+        return
+
     await query.answer()
+    action = data.replace("adm_", "")
 
-    action = query.data.replace("adm_", "")
-
-    # Just trigger the corresponding command
     if action == "stats":
         await cmd_stats(update, context)
     elif action == "drivers":
@@ -1187,28 +1547,162 @@ async def cmd_commission(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-# ============ /online_drivers - Onlayn haydovchilar ============
+# ============ /online_drivers - Jonli Onlayn / Oflayn haydovchilar ============
+_DRIVERS_PER_PAGE = 10
+
+
+def _render_live_drivers(
+    tab: str = "online",
+    page: int = 1,
+) -> tuple[str, InlineKeyboardMarkup]:
+    """Render exact live Online vs Offline driver monitor for Telegram admin."""
+    if tab not in ("online", "offline", "offline_all"):
+        tab = "online"
+    page = max(1, int(page or 1))
+
+    ws_ids = get_live_ws_driver_telegram_ids()
+
+    with DbContext() as session:
+        presence = get_driver_online_snapshot(session)
+
+        if tab == "online":
+            rows = (
+                session.query(Driver)
+                .filter(
+                    Driver.is_verified == True,  # noqa: E712
+                    (Driver.is_blocked == False) | (Driver.is_blocked.is_(None)),  # noqa: E712
+                    Driver.is_online == True,  # noqa: E712
+                )
+                .order_by(Driver.online_since.desc(), Driver.id.desc())
+                .all()
+            )
+            # Sort live WebSocket-connected drivers first
+            rows.sort(
+                key=lambda d: (
+                    0 if (d.telegram_id and d.telegram_id in ws_ids) else 1,
+                    -(d.online_since.timestamp() if d.online_since else 0),
+                )
+            )
+        elif tab == "offline":
+            rows = (
+                session.query(Driver)
+                .filter(
+                    Driver.is_verified == True,  # noqa: E712
+                    (Driver.is_blocked == False) | (Driver.is_blocked.is_(None)),  # noqa: E712
+                    (Driver.is_online == False) | (Driver.is_online.is_(None)),  # noqa: E712
+                )
+                .order_by(Driver.balance.desc(), Driver.id.desc())
+                .all()
+            )
+        else:
+            # offline_all: every driver not currently active online (exact match to all_offline)
+            rows = (
+                session.query(Driver)
+                .filter(
+                    (Driver.is_online == False)  # noqa: E712
+                    | (Driver.is_online.is_(None))
+                    | (Driver.is_blocked == True)  # noqa: E712
+                )
+                .order_by(Driver.is_verified.desc(), Driver.balance.desc(), Driver.id.desc())
+                .all()
+            )
+
+        filtered_total = len(rows)
+        total_pages = max(1, math.ceil(filtered_total / _DRIVERS_PER_PAGE))
+        if page > total_pages:
+            page = total_pages
+        start = (page - 1) * _DRIVERS_PER_PAGE
+        page_rows = rows[start:start + _DRIVERS_PER_PAGE]
+
+        items = []
+        for d in page_rows:
+            name = " ".join(
+                part for part in (d.first_name, d.last_name) if part
+            ).strip() or "Nomalum"
+            items.append({
+                "id": d.id,
+                "name": name,
+                "phone": d.phone or "—",
+                "car_number": d.car_number or "",
+                "balance": int(d.balance or 0),
+                "is_online": bool(d.is_online),
+                "is_verified": bool(d.is_verified),
+                "is_blocked": bool(d.is_blocked),
+                "ws_live": bool(d.telegram_id and d.telegram_id in ws_ids),
+                "has_push": bool((d.push_token or "").strip()),
+                "online_since": d.online_since,
+            })
+
+    tab_titles = {
+        "online": "🟢 ONLAYN YOQILGAN (tasdiqlangan)",
+        "offline": "⚪ ONLAYN YOQILMAGAN (tasdiqlangan)",
+        "offline_all": "⚪ BARCHA OFLAYN (butun baza)",
+    }
+
+    lines = [
+        "📡 <b>HAYDOVCHILAR JONLI HOLATI (ONLAYN / OFLAYN)</b>",
+        "",
+        f"🟢 Onlayn yoqilgan: <b>{presence['verified_online']}</b> ta",
+        f"   ⚡ Ilova ochiq (jonli): <b>{presence['live_ws_online']}</b> ta · 🔔 Push tayyor: <b>{presence['online_push_ready']}</b> ta",
+        f"⚪ Onlayn yoqilmagan: <b>{presence['verified_offline']}</b> ta",
+        f"✅ Jami tasdiqlangan faol: <b>{presence['verified_active_total']}</b> ta",
+        f"👥 Barcha bazada: <b>{presence['total_drivers']}</b> ta (🟢 {presence['all_online']} onlayn · ⚪ {presence['all_offline']} oflayn)",
+        f"🕒 Jonli tekshiruv: <code>{presence['as_of_local']}</code>",
+        "",
+        f"<b>{tab_titles[tab]}</b> — {filtered_total} ta (Sahifa {page}/{total_pages})",
+        "",
+    ]
+
+    if not items:
+        lines.append("<i>Bu bo'limda haydovchi yo'q.</i>")
+    else:
+        for idx, it in enumerate(items, start=start + 1):
+            if it["is_online"] and not it["is_blocked"]:
+                badge = "🟢⚡" if it["ws_live"] else "🟢"
+            elif it["is_blocked"]:
+                badge = "🚫"
+            else:
+                badge = "⚪"
+            car_part = f" · {escape(it['car_number'])}" if it["car_number"] else ""
+            ver_part = "" if it["is_verified"] else " <i>(tasdiqlanmagan)</i>"
+            since_part = f" · 🕒 {_fmt_uz_short(it['online_since'])}" if (it["is_online"] and it["online_since"]) else ""
+            lines.append(
+                f"{idx}. {badge} <b>{escape(it['name'])}</b>{ver_part}\n"
+                f"   📞 {escape(str(it['phone']))}{car_part} · 💰 {fmt(it['balance'])} so'm{since_part}"
+            )
+
+    def _btn(key: str, text_lbl: str) -> InlineKeyboardButton:
+        prefix = "• " if tab == key else ""
+        return InlineKeyboardButton(f"{prefix}{text_lbl}", callback_data=f"adm_onl:{key}:1")
+
+    kb_rows = [
+        [
+            _btn("online", f"🟢 Onlayn ({presence['verified_online']})"),
+            _btn("offline", f"⚪ Oflayn ({presence['verified_offline']})"),
+        ],
+        [
+            _btn("offline_all", f"⚪ Barcha oflayn ({presence['all_offline']})"),
+        ],
+    ]
+
+    nav_row = []
+    if page > 1:
+        nav_row.append(InlineKeyboardButton("◀️ Oldingi", callback_data=f"adm_onl:{tab}:{page - 1}"))
+    nav_row.append(InlineKeyboardButton(f"🔄 Jonli yangilash", callback_data=f"adm_onl:{tab}:{page}"))
+    if page < total_pages:
+        nav_row.append(InlineKeyboardButton("Keyingi ▶️", callback_data=f"adm_onl:{tab}:{page + 1}"))
+    kb_rows.append(nav_row)
+
+    return "\n".join(lines).strip(), InlineKeyboardMarkup(kb_rows)
+
+
 async def cmd_online_drivers(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """List currently online drivers."""
+    """Show exact live Online / Offline driver counts and paginated lists."""
     if not is_admin(update.effective_user.id):
         return
 
-    with DbContext() as session:
-        drivers = session.query(Driver).filter_by(is_online=True).all()
-
-    if not drivers:
-        await update.effective_message.reply_text("\u2705 Hozir onlayn haydovchi yo'q")
-        return
-
-    text = f"\U0001f7e2 <b>ONLAYN HAYDOVCHILAR ({len(drivers)} ta)</b>\n\n"
-    for d in drivers:
-        text += (
-            f"\U0001f464 <b>{escape(d.first_name or 'Nomalum')}</b>\n"
-            f"   \U0001f4de {escape(str(d.phone or '-'))}\n"
-            f"   \U0001f4b0 {fmt(d.balance or 0)} so'm\n\n"
-        )
-
-    await update.effective_message.reply_text(text, parse_mode="HTML")
+    text, markup = _render_live_drivers("online", 1)
+    await update.effective_message.reply_text(text, parse_mode="HTML", reply_markup=markup)
 
 
 # ============ /active_orders - Faol buyurtmalar ============

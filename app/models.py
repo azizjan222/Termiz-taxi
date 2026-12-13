@@ -348,6 +348,8 @@ class Payment(Base):
     amount = Column(Integer, nullable=False)
     bonus_amount = Column(Integer, default=0, nullable=False)
     photo_file_id = Column(String(500))  # Telegram file_id or private upload path
+    # Permanent Telegram file_id archive so receipts remain viewable even after local disk resets.
+    telegram_file_id = Column(String(200), nullable=True)
     receipt_sha256 = Column(String(64), nullable=True)
     status = Column(String(20), default="pending", nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)

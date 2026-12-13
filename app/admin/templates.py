@@ -25,6 +25,9 @@ body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
 .pending-driver-item {{ background: #fff; border: 1px solid #ffe69c; border-radius: 10px; padding: 12px 14px; }}
 .filter-pills {{ display: flex; flex-wrap: wrap; gap: 6px; }}
 .filter-pills .btn {{ border-radius: 20px; font-size: 0.84rem; padding: 5px 12px; }}
+.live-dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #198754; margin-right: 5px; box-shadow: 0 0 0 0 rgba(25,135,84,0.65); animation: livePulse 1.8s infinite; vertical-align: middle; }}
+@keyframes livePulse {{ 0% {{ box-shadow: 0 0 0 0 rgba(25,135,84,0.65); }} 70% {{ box-shadow: 0 0 0 7px rgba(25,135,84,0); }} 100% {{ box-shadow: 0 0 0 0 rgba(25,135,84,0); }} }}
+.live-presence-bar {{ background: #ffffff; border: 1px solid #d1e7dd; border-left: 4px solid #198754; border-radius: 12px; padding: 12px 16px; box-shadow: 0 2px 8px rgba(16,24,40,0.05); }}
 @media (max-width: 767.98px) {{
   .sidebar {{ min-height: auto; }}
   .main-content {{ padding: 12px; }}
@@ -182,9 +185,52 @@ LOGIN_HTML = """<!DOCTYPE html>
 
 DASHBOARD_HTML = """<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
 <h2 class="mb-0">Dashboard</h2>
-<a href="/admin/drivers" class="btn btn-outline-primary btn-sm">👨‍✈️ Haydovchilar ro'yxati →</a>
+<div class="d-flex align-items-center gap-2 flex-wrap">
+  <span class="badge bg-light text-dark border px-2 py-2"><span class="live-dot"></span>Jonli · <span id="dash-live-clock">--:--:--</span></span>
+  <a href="/admin/payments" class="btn btn-outline-success btn-sm">💳 To'lovlar arxivi →</a>
+  <a href="/admin/drivers" class="btn btn-outline-primary btn-sm">👨‍✈️ Haydovchilar →</a>
+</div>
 </div>
 <div id="dash-pending-banner"></div>
+
+<!-- Live Driver Online / Offline Presence Panel -->
+<div class="live-presence-bar mb-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <div class="fw-bold text-dark"><span class="live-dot"></span>Haydovchilar jonli holati (har 5 soniyada yangilanadi)</div>
+    <div class="small text-muted">Tasdiqlangan faol haydovchilar: <b id="p-ver-total">...</b> ta · Jami bazada: <b id="p-all-total">...</b> ta</div>
+  </div>
+  <div class="row g-2">
+    <div class="col-6 col-md-3">
+      <a href="/admin/drivers?filter=online" class="text-decoration-none d-block p-2 rounded bg-success bg-opacity-10 border border-success border-opacity-25">
+        <div class="small text-success fw-semibold">🟢 Onlayn yoqilgan</div>
+        <div class="fs-4 fw-bold text-success" id="p-online">...</div>
+        <div class="small text-muted">Tasdiqlanganlardan</div>
+      </a>
+    </div>
+    <div class="col-6 col-md-3">
+      <a href="/admin/drivers?filter=offline" class="text-decoration-none d-block p-2 rounded bg-secondary bg-opacity-10 border border-secondary border-opacity-25">
+        <div class="small text-secondary fw-semibold">⚪ Onlayn yoqilmagan</div>
+        <div class="fs-4 fw-bold text-dark" id="p-offline">...</div>
+        <div class="small text-muted">Tasdiqlangan · Jami: <span id="p-all-offline">...</span></div>
+      </a>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="p-2 rounded bg-info bg-opacity-10 border border-info border-opacity-25">
+        <div class="small text-primary fw-semibold">⚡ Ilova ochiq (WS jonli)</div>
+        <div class="fs-4 fw-bold text-primary" id="p-ws-live">...</div>
+        <div class="small text-muted">Hozir aloqada</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="p-2 rounded bg-warning bg-opacity-10 border border-warning border-opacity-25">
+        <div class="small text-dark fw-semibold">🔔 Push tayyor (onlayn)</div>
+        <div class="fs-4 fw-bold text-dark" id="p-push-ready">...</div>
+        <div class="small text-muted">Fonda ham zakas oladi</div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="row g-3 mb-3" id="stats-row">
 <div class="col-6 col-md-3"><div class="stat-card bg-primary"><h6>Jami haydovchilar</h6><h3 id="s-drivers">...</h3><small id="s-verified-note"></small></div></div>
 <div class="col-6 col-md-3"><div class="stat-card bg-warning text-dark"><h6>⏳ Tasdiq kutilmoqda</h6><h3 id="s-pending-drivers">...</h3><small><a href="/admin/drivers?filter=pending" class="text-dark fw-bold text-decoration-underline">Tekshirish →</a></small></div></div>
@@ -192,7 +238,7 @@ DASHBOARD_HTML = """<div class="d-flex justify-content-between align-items-cente
 <div class="col-6 col-md-3"><div class="stat-card bg-info"><h6>Jami buyurtmalar</h6><h3 id="s-orders">...</h3></div></div>
 </div>
 <div class="row g-3 mb-4">
-<div class="col-6 col-md-3"><div class="stat-card bg-dark"><h6>🟢 Online haydovchilar</h6><h3 id="s-online">...</h3></div></div>
+<div class="col-6 col-md-3"><div class="stat-card bg-dark"><h6>🟢 Online / ⚪ Oflayn</h6><h3 id="s-online">...</h3><small id="s-offline-note"></small></div></div>
 <div class="col-6 col-md-3"><div class="stat-card bg-primary"><h6>🚕 Faol buyurtmalar</h6><h3 id="s-active">...</h3></div></div>
 <div class="col-6 col-md-3"><div class="stat-card bg-secondary"><h6>Bugungi daromad</h6><h3 id="s-rev-today">...</h3></div></div>
 <div class="col-6 col-md-3"><div class="stat-card bg-danger"><h6>Oylik daromad</h6><h3 id="s-rev-month">...</h3></div></div>
@@ -206,38 +252,63 @@ DASHBOARD_HTML = """<div class="d-flex justify-content-between align-items-cente
 </div>"""
 
 DASHBOARD_JS = """<script>
-fetch('/admin/api/stats').then(r=>r.json()).then(d=>{
-if(!d||d.error||d.drivers_count===undefined){adminError(d&&d.error?d.error:'Statistikani yuklab bo\\'lmadi');return;}
-document.getElementById('s-drivers').textContent=d.drivers_count;
-const pendEl=document.getElementById('s-pending-drivers');
-if(pendEl)pendEl.textContent=d.pending_drivers_count||0;
-const verNote=document.getElementById('s-verified-note');
-if(verNote)verNote.textContent='✅ Tasdiqlangan: '+(d.verified_drivers_count||0)+' ta';
-document.getElementById('s-passengers').textContent=d.passengers_count;
-document.getElementById('s-orders').textContent=d.orders_count;
-document.getElementById('s-active').textContent=d.active_orders;
-document.getElementById('s-online').textContent=d.online_drivers;
-document.getElementById('s-rev-today').textContent=fmtNum(d.revenue_today)+" so'm";
-document.getElementById('s-rev-month').textContent=fmtNum(d.revenue_month)+" so'm";
-const banner=document.getElementById('dash-pending-banner');
-if(banner&&(d.pending_drivers_count||0)>0){
-  banner.innerHTML=`<div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 shadow-sm mb-3">
-    <div><strong>🆕 ${d.pending_drivers_count} ta haydovchi hujjatlarini yuborgan va tasdiqlashni kutmoqda!</strong><br>
-    <span class="small">Haydovchilar bo'limiga o'tib hujjatlarni ko'ring va «Tasdiqlash» tugmasini bosing.</span></div>
-    <a href="/admin/drivers" class="btn btn-warning fw-bold">🔍 Hozir tekshirish →</a>
-  </div>`;
+function loadDashboardStats(silent){
+  fetch('/admin/api/stats').then(r=>r.json()).then(d=>{
+    if(!d||d.error||d.drivers_count===undefined){if(!silent)adminError(d&&d.error?d.error:'Statistikani yuklab bo\\'lmadi');return;}
+    document.getElementById('s-drivers').textContent=fmtNum(d.drivers_count);
+    const pendEl=document.getElementById('s-pending-drivers');
+    if(pendEl)pendEl.textContent=fmtNum(d.pending_drivers_count||0);
+    const verNote=document.getElementById('s-verified-note');
+    if(verNote)verNote.textContent='✅ Tasdiqlangan: '+fmtNum(d.verified_drivers_count||0)+' ta';
+    document.getElementById('s-passengers').textContent=fmtNum(d.passengers_count);
+    document.getElementById('s-orders').textContent=fmtNum(d.orders_count);
+    document.getElementById('s-active').textContent=fmtNum(d.active_orders);
+    const pr=d.presence||{};
+    const onl=pr.verified_online!==undefined?pr.verified_online:(d.online_drivers||0);
+    const off=pr.verified_offline!==undefined?pr.verified_offline:(d.offline_drivers||0);
+    document.getElementById('s-online').textContent=fmtNum(onl)+' / '+fmtNum(off);
+    const offNote=document.getElementById('s-offline-note');
+    if(offNote)offNote.textContent='⚡ Jonli: '+fmtNum(pr.live_ws_online||0)+' ta';
+    const setTxt=(id,val)=>{const el=document.getElementById(id);if(el)el.textContent=val;};
+    setTxt('p-online',fmtNum(onl)+' ta');
+    setTxt('p-offline',fmtNum(off)+' ta');
+    setTxt('p-all-offline',fmtNum(pr.all_offline||0)+' ta');
+    setTxt('p-ws-live',fmtNum(pr.live_ws_online||0)+' ta');
+    setTxt('p-push-ready',fmtNum(pr.online_push_ready||0)+' ta');
+    setTxt('p-ver-total',fmtNum(pr.verified_active_total||0));
+    setTxt('p-all-total',fmtNum(pr.total_drivers||d.drivers_count||0));
+    setTxt('dash-live-clock',pr.as_of_local?String(pr.as_of_local).split(' ')[1]||pr.as_of_local:new Date().toLocaleTimeString('ru-RU'));
+    document.getElementById('s-rev-today').textContent=fmtNum(d.revenue_today)+" so'm";
+    document.getElementById('s-rev-month').textContent=fmtNum(d.revenue_month)+" so'm";
+    const banner=document.getElementById('dash-pending-banner');
+    if(banner){
+      if((d.pending_drivers_count||0)>0){
+        banner.innerHTML=`<div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 shadow-sm mb-3">
+          <div><strong>🆕 ${d.pending_drivers_count} ta haydovchi hujjatlarini yuborgan va tasdiqlashni kutmoqda!</strong><br>
+          <span class="small">Haydovchilar bo'limiga o'tib hujjatlarni ko'ring va «Tasdiqlash» tugmasini bosing.</span></div>
+          <a href="/admin/drivers?filter=pending" class="btn btn-warning fw-bold">🔍 Hozir tekshirish →</a>
+        </div>`;
+      }else{
+        banner.innerHTML='';
+      }
+    }
+  }).catch(e=>{console.error(e);if(!silent)adminError('Statistikani yuklab bo\\'lmadi');});
 }
-}).catch(e=>{console.error(e);adminError('Statistikani yuklab bo\\'lmadi');});
-fetch('/admin/api/top-drivers').then(r=>r.json()).then(data=>{
-const tb=document.querySelector('#top-drivers-table tbody');
-tb.innerHTML='';
-if(!(Array.isArray(data)&&data.length))tb.innerHTML='<tr><td colspan="6" class="text-muted">Ma\\'lumot yo\\'q</td></tr>';
-(Array.isArray(data)?data:[]).forEach((d,i)=>{
-const online=d.is_online?'<span class="badge bg-info">Online</span>':'<span class="badge bg-secondary">Oflayn</span>';
-const flags=(d.is_blocked?'<span class="badge bg-danger">🚫</span> ':'')+(d.is_verified?'':'<span class="badge bg-warning text-dark">tasdiqlanmagan</span> ');
-tb.innerHTML+=`<tr><td>${i+1}</td><td><a href="/admin/drivers?driver_id=${d.id}" class="text-decoration-none">${flags}${esc((d.first_name||'')+' '+(d.last_name||''))}</a></td><td>${esc(d.phone||'')}</td><td>${fmtNum(d.total_orders)}</td><td>${fmtRating(d.rating,d.rating_count)}</td><td>${online}</td></tr>`;
-});
-}).catch(e=>{console.error(e);adminError('Top haydovchilarni yuklab bo\\'lmadi');});
+function loadTopDrivers(){
+  fetch('/admin/api/top-drivers').then(r=>r.json()).then(data=>{
+    const tb=document.querySelector('#top-drivers-table tbody');
+    tb.innerHTML='';
+    if(!(Array.isArray(data)&&data.length))tb.innerHTML='<tr><td colspan="6" class="text-muted">Ma\\'lumot yo\\'q</td></tr>';
+    (Array.isArray(data)?data:[]).forEach((d,i)=>{
+      const online=d.is_online?'<span class="badge bg-success">🟢 Onlayn</span>':'<span class="badge bg-secondary">⚪ Oflayn</span>';
+      const flags=(d.is_blocked?'<span class="badge bg-danger">🚫</span> ':'')+(d.is_verified?'':'<span class="badge bg-warning text-dark">tasdiqlanmagan</span> ');
+      tb.innerHTML+=`<tr><td>${i+1}</td><td><a href="/admin/drivers?driver_id=${d.id}" class="text-decoration-none">${flags}${esc((d.first_name||'')+' '+(d.last_name||''))}</a></td><td>${esc(d.phone||'')}</td><td>${fmtNum(d.total_orders)}</td><td>${fmtRating(d.rating,d.rating_count)}</td><td>${online}</td></tr>`;
+    });
+  }).catch(e=>{console.error(e);adminError('Top haydovchilarni yuklab bo\\'lmadi');});
+}
+loadDashboardStats(false);
+loadTopDrivers();
+setInterval(()=>{if(document.visibilityState==='visible')loadDashboardStats(true);},5000);
 </script>"""
 
 STATISTICS_HTML = """<h2>📊 Statistika</h2>
@@ -464,13 +535,37 @@ DRIVERS_HTML = """<div class="d-flex justify-content-between align-items-center 
 </div>
 </div>
 
+<!-- Live Online/Offline Summary Bar -->
+<div class="live-presence-bar mb-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div class="d-flex align-items-center flex-wrap gap-3">
+      <button type="button" class="btn btn-sm btn-success fw-semibold" onclick="setDriverFilter('online')">
+        🟢 Onlayn yoqilgan: <span id="live-online">0</span> ta
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary fw-semibold" onclick="setDriverFilter('offline')">
+        ⚪ Onlayn yoqilmagan (tasdiqlangan): <span id="live-offline">0</span> ta
+      </button>
+      <span class="small text-muted">
+        ⚡ Ilova ochiq (jonli): <b class="text-primary" id="live-ws">0</b> ta
+        · 🔔 Push tayyor: <b id="live-push">0</b> ta
+        · Jami bazada oflayn: <b id="live-offline-all">0</b> ta
+      </span>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <span class="small text-muted"><span class="live-dot"></span>Jonli (5s) · <span id="drv-live-clock">--:--:--</span></span>
+      <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" id="live-pause-btn" onclick="toggleDriversLive()">⏸ To'xtatish</button>
+    </div>
+  </div>
+</div>
+
 <!-- Quick Filter Pills -->
 <div class="filter-pills mb-3" id="driver-filter-pills">
   <button type="button" class="btn btn-dark" data-filt="all" onclick="setDriverFilter('all')">Barchasi <span class="badge bg-secondary ms-1" id="cnt-all">0</span></button>
   <button type="button" class="btn btn-outline-warning text-dark fw-semibold" data-filt="pending" onclick="setDriverFilter('pending')">⏳ Tasdiq kutilmoqda <span class="badge bg-warning text-dark ms-1" id="cnt-pending">0</span></button>
   <button type="button" class="btn btn-outline-success" data-filt="verified" onclick="setDriverFilter('verified')">✅ Tasdiqlangan <span class="badge bg-success ms-1" id="cnt-verified">0</span></button>
+  <button type="button" class="btn btn-outline-info text-dark fw-semibold" data-filt="online" onclick="setDriverFilter('online')">🟢 Onlayn yoqilgan <span class="badge bg-success ms-1" id="cnt-online">0</span></button>
+  <button type="button" class="btn btn-outline-secondary fw-semibold" data-filt="offline" onclick="setDriverFilter('offline')">⚪ Oflayn (yoqilmagan) <span class="badge bg-secondary ms-1" id="cnt-offline">0</span></button>
   <button type="button" class="btn btn-outline-primary" data-filt="has_car" onclick="setDriverFilter('has_car')">🚗 Mashinasi bor <span class="badge bg-primary ms-1" id="cnt-has_car">0</span></button>
-  <button type="button" class="btn btn-outline-info text-dark" data-filt="online" onclick="setDriverFilter('online')">🟢 Onlayn <span class="badge bg-info text-dark ms-1" id="cnt-online">0</span></button>
   <button type="button" class="btn btn-outline-secondary" data-filt="nodocs" onclick="setDriverFilter('nodocs')">📝 Hujjat yubormagan <span class="badge bg-secondary ms-1" id="cnt-nodocs">0</span></button>
   <button type="button" class="btn btn-outline-danger" data-filt="blocked" onclick="setDriverFilter('blocked')">🚫 Bloklangan <span class="badge bg-danger ms-1" id="cnt-blocked">0</span></button>
 </div>
@@ -489,8 +584,10 @@ DRIVERS_HTML = """<div class="d-flex justify-content-between align-items-center 
     <option value="all">Saralash: Muhimlar va yangilar yuqorida (Barchasi)</option>
     <option value="pending">⏳ Tasdiq kutilmoqda (hujjat yuborgan)</option>
     <option value="verified">✅ Tasdiqlangan haydovchilar</option>
+    <option value="online">🟢 Onlayn yoqilgan (tasdiqlangan)</option>
+    <option value="offline">⚪ Onlayn yoqilmagan (tasdiqlangan)</option>
+    <option value="offline_all">⚪ Barcha oflayn haydovchilar (hammasi)</option>
     <option value="has_car">🚗 Mashina ma'lumoti borlar</option>
-    <option value="online">🟢 Hozir onlayn</option>
     <option value="nodocs">📝 Hujjat yubormaganlar</option>
     <option value="blocked">🚫 Bloklanganlar</option>
   </select>
@@ -554,7 +651,8 @@ function syncFilterPills(val){
     else if(f==='pending'){btn.className=active?'btn btn-warning text-dark fw-bold':'btn btn-outline-warning text-dark fw-semibold';}
     else if(f==='verified'){btn.className=active?'btn btn-success':'btn btn-outline-success';}
     else if(f==='has_car'){btn.className=active?'btn btn-primary':'btn btn-outline-primary';}
-    else if(f==='online'){btn.className=active?'btn btn-info text-dark':'btn btn-outline-info text-dark';}
+    else if(f==='online'){btn.className=active?'btn btn-success fw-semibold':'btn btn-outline-info text-dark fw-semibold';}
+    else if(f==='offline'){btn.className=active?'btn btn-secondary fw-semibold':'btn btn-outline-secondary fw-semibold';}
     else if(f==='nodocs'){btn.className=active?'btn btn-secondary':'btn btn-outline-secondary';}
     else if(f==='blocked'){btn.className=active?'btn btn-danger':'btn btn-outline-danger';}
   });
@@ -618,7 +716,14 @@ function renderPendingQueue(){
     ${cards}
   </div>`;
 }
-function loadDrivers(page){
+let driversLiveEnabled=true;
+function toggleDriversLive(){
+  driversLiveEnabled=!driversLiveEnabled;
+  const btn=document.getElementById('live-pause-btn');
+  if(btn)btn.textContent=driversLiveEnabled?'⏸ To\\'xtatish':'▶ Davom ettirish';
+  if(driversLiveEnabled)loadDrivers(driverPage,true);
+}
+function loadDrivers(page,silent){
   driverPage=page||driverPage;
   const f=document.getElementById('driver-filter').value;
   syncFilterPills(f);
@@ -626,20 +731,30 @@ function loadDrivers(page){
   const q=qEl?qEl.value.trim():'';
   fetch('/admin/api/drivers?page='+driverPage+'&filter='+encodeURIComponent(f)+'&q='+encodeURIComponent(q))
   .then(r=>r.json()).then(d=>{
-    if(!d||d.error||!Array.isArray(d.items)){adminError(d&&d.error?d.error:'Haydovchilarni yuklab bo\\'lmadi');return;}
+    if(!d||d.error||!Array.isArray(d.items)){if(!silent)adminError(d&&d.error?d.error:'Haydovchilarni yuklab bo\\'lmadi');return;}
     allDrivers=d.items;
     pendingDrivers=Array.isArray(d.pending_items)?d.pending_items:[];
     if(d.counts){
-      ['all','pending','verified','has_car','online','nodocs','blocked'].forEach(k=>{
+      ['all','pending','verified','has_car','online','offline','nodocs','blocked'].forEach(k=>{
         const el=document.getElementById('cnt-'+k);
         if(el&&d.counts[k]!==undefined)el.textContent=fmtNum(d.counts[k]);
       });
+    }
+    if(d.presence){
+      const pr=d.presence;
+      const setT=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
+      setT('live-online',fmtNum(pr.verified_online||0));
+      setT('live-offline',fmtNum(pr.verified_offline||0));
+      setT('live-ws',fmtNum(pr.live_ws_online||0));
+      setT('live-push',fmtNum(pr.online_push_ready||0));
+      setT('live-offline-all',fmtNum(pr.all_offline||0));
+      setT('drv-live-clock',pr.as_of_local?String(pr.as_of_local).split(' ')[1]||pr.as_of_local:new Date().toLocaleTimeString('ru-RU'));
     }
     document.getElementById('driver-count').textContent=fmtNum(d.total)+' ta';
     renderPendingQueue();
     renderDrivers();
     renderPager('drivers-pager',d,loadDrivers);
-  }).catch(()=>adminError('Haydovchilarni yuklab bo\\'lmadi'));
+  }).catch(()=>{if(!silent)adminError('Haydovchilarni yuklab bo\\'lmadi');});
 }
 function reloadDrivers(){loadDrivers(1);}
 function imgFallback(el){
@@ -666,7 +781,9 @@ function renderDrivers(){
     const rowClass=isPending?'table-warning':'';
     const status=d.is_verified?'<span class="badge bg-success">✅ Tasdiqlangan</span>':
       (d.documents_submitted?'<span class="badge bg-warning text-dark">⏳ Kutilmoqda</span>':'<span class="badge bg-secondary">Hujjat yo\\'q</span>');
-    const online=d.is_online?'<span class="badge bg-info text-dark">Online</span>':'';
+    const online=d.is_online
+      ? ('<span class="badge bg-success">🟢 Onlayn</span>' + (d.ws_connected?' <span class="badge bg-info text-dark" title="Ilova hozir ochiq va serverga ulangan">⚡ Jonli</span>':''))
+      : '<span class="badge bg-light text-secondary border">⚪ Oflayn</span>';
     const fullName=((d.first_name||'')+' '+(d.last_name||'')).trim()||'—';
     const carModel=d.car_model?`${esc(d.car_model)}${d.car_year?' ('+esc(d.car_year)+')':''}`:'<span class="text-muted">-</span>';
     const carNum=d.car_number?`<span class="badge bg-light text-dark border font-monospace">${esc(d.car_number)}</span>`:'<span class="text-muted">-</span>';
@@ -752,6 +869,20 @@ function showDriver(id){
       <a class="btn btn-outline-dark" href="/admin/api/drivers/${id}/pdf" target="_blank" rel="noopener">📄 PDF yuklab olish</a>
     </div>`;
 
+    const payBadge=(st)=>({approved:'bg-success',pending:'bg-warning text-dark',rejected:'bg-danger',cancelled:'bg-secondary'}[st]||'bg-secondary');
+    const payLabel=(st)=>({approved:'Tasdiqlangan',pending:'Kutilmoqda',rejected:'Rad etilgan',cancelled:'Bekor'}[st]||st);
+    const payProv=(pv)=>({manual_app:'Ilova',manual_bot:'Telegram',atmos:'Atmos',click:'Click'}[pv]||pv);
+    const payRows=(Array.isArray(d.recent_payments)&&d.recent_payments.length)
+      ? d.recent_payments.map(p=>`<tr>
+          <td>#${Number(p.id)}</td>
+          <td><b>${p.amount?fmtNum(p.amount)+" so'm":'—'}</b></td>
+          <td class="small">${esc(payProv(p.provider))}</td>
+          <td><span class="badge ${payBadge(p.status)}">${esc(payLabel(p.status))}</span></td>
+          <td class="small">${esc(fmtDt(p.created_at))}</td>
+          <td class="small">${p.has_receipt?`<a href="/admin/api/payments/${Number(p.id)}/receipt" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary py-0 px-2">🧾 Chek</a>`:'<span class="text-muted">—</span>'}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="6" class="text-muted small">Hozircha to\\'lovlar tarixi yo\\'q</td></tr>';
+
     body.innerHTML=`${statusBanner}${actionBar}
     <h6>📎 Yuklangan hujjat rasmlari (ustiga bossangiz kattalashadi)</h6>
     <div class="row mb-3">${photos}</div>
@@ -763,10 +894,18 @@ function showDriver(id){
     ${row('Yili',d.car_year)}${row('Rangi',d.car_color)}${row('O\\'rindiqlar',d.seats)}
     ${row('Balans',fmtNum(d.balance)+" so'm")}${row('Reyting',fmtRating(d.rating,d.rating_count)+' ('+fmtNum(d.rating_count)+' baho)')}
     ${row('Zakaslar',d.total_orders)}${row('Tasdiqlangan',d.is_verified?'Ha':'Yo\\'q')}${row('Hujjatlar yuborilgan',d.documents_submitted?'Ha':'Yo\\'q')}
-    ${row('Online',d.is_online?'Ha':'Yo\\'q')}${row('Bloklangan',d.is_blocked?'Ha':'Yo\\'q')}
+    ${row('Online holati',d.is_online?(d.ws_connected?'🟢 Onlayn (⚡ Ilova jonli aloqada)':'🟢 Onlayn yoqilgan'):'⚪ Oflayn (yoqilmagan)')}
+    ${row('Onlayn bo\\'lgan vaqti',fmtDt(d.online_since))}${row('Bloklangan',d.is_blocked?'Ha':'Yo\\'q')}
     ${row('Obuna tugashi (30 kun bonus)',fmtDt(d.subscription_until))}${row('Ro\\'yxatdan o\\'tgan',fmtDt(d.created_at))}
     ${row('Oxirgi faollik',fmtDt(d.last_active))}
     </table>
+    <h6 class="mt-3">💳 Oxirgi to'lovlari va cheklar arxivi</h6>
+    <div class="table-responsive mb-3">
+      <table class="table table-sm table-striped mb-0">
+        <thead><tr><th>ID</th><th>Summa</th><th>Manba</th><th>Holat</th><th>Vaqt</th><th>Chek</th></tr></thead>
+        <tbody>${payRows}</tbody>
+      </table>
+    </div>
     ${actionBar}`;
   }).catch(()=>{body.innerHTML='<div class="alert alert-danger">Xatolik</div>';});
 }
@@ -894,6 +1033,12 @@ if(driverSearchEl)driverSearchEl.addEventListener('input',debounce(reloadDrivers
   if(openId&&/^\\d+$/.test(openId)){
     setTimeout(()=>showDriver(parseInt(openId,10)),250);
   }
+  setInterval(()=>{
+    if(!driversLiveEnabled||document.visibilityState!=='visible')return;
+    if(document.querySelector('.modal.show'))return;
+    if(driverSearchEl&&document.activeElement===driverSearchEl)return;
+    loadDrivers(driverPage,true);
+  },5000);
 })();
 </script>"""
 
@@ -1665,96 +1810,244 @@ tb.innerHTML+=`<tr${money?' class="table-warning"':''}><td>${Number(r.id)}</td><
 loadAudit();
 </script>"""
 
-PAYMENTS_HTML = """<h2>💳 To'lovlar (balans to'ldirish)</h2>
-<p class="text-muted">Haydovchilar yuborgan kvitansiyalar. Tasdiqlansa balans avtomatik
-to'ldiriladi va birinchi to'lov uchun <b>+50% bonus</b> beriladi (bir marta).
-Tasdiqlash bot orqali ham mumkin — ikkalasi bir xil himoyalangan yo'ldan o'tadi,
-ya'ni ikki marta pul tushishi mumkin emas.</p>
-<div class="mb-3">
-<select class="form-select w-auto d-inline" id="pay-status" onchange="loadPayments(1)">
-<option value="pending">Kutilmoqda</option>
-<option value="approved">Tasdiqlangan</option>
-<option value="rejected">Rad etilgan</option>
-<option value="cancelled">Muddati o'tgan</option>
-<option value="all">Barchasi</option>
-</select>
-<span class="ms-2 badge bg-warning text-dark" id="pay-pending-count"></span>
+PAYMENTS_HTML = """<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+<h2 class="mb-0">💳 To'lovlar tarixi va cheklar arxivi</h2>
+<button class="btn btn-outline-secondary btn-sm" type="button" onclick="loadPayments()">🔄 Yangilash</button>
 </div>
-<div class="table-responsive">
-<table class="table table-striped table-sm align-middle" id="payments-table">
-<thead><tr><th>ID</th><th>Haydovchi</th><th>Summa</th><th>Turi</th><th>Holat</th><th>Kvitansiya</th><th>Sana</th><th>Amal</th></tr></thead>
+<p class="text-muted small mb-3">Haydovchilar ilova va Telegram bot orqali yuborgan barcha to'lovlar, summalar, aniq vaqtlar va chek rasmlari arxivi.</p>
+
+<!-- Summary KPI Cards -->
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="stat-card bg-success py-3"><h6 class="mb-1">📅 Bugun tasdiqlangan</h6><h4 class="mb-0" id="ps-today-sum">...</h4><small id="ps-today-cnt">0 ta</small></div></div>
+  <div class="col-6 col-md-3"><div class="stat-card bg-primary py-3"><h6 class="mb-1">📆 Oxirgi 7 kun</h6><h4 class="mb-0" id="ps-week-sum">...</h4><small id="ps-week-cnt">0 ta</small></div></div>
+  <div class="col-6 col-md-3"><div class="stat-card bg-info py-3"><h6 class="mb-1">🗓 Bu oy</h6><h4 class="mb-0" id="ps-month-sum">...</h4><small id="ps-month-cnt">0 ta</small></div></div>
+  <div class="col-6 col-md-3"><div class="stat-card bg-dark py-3"><h6 class="mb-1">💰 Jami arxiv</h6><h4 class="mb-0" id="ps-all-sum">...</h4><small id="ps-all-cnt">0 ta</small></div></div>
+</div>
+
+<!-- Quick Status Pills -->
+<div class="filter-pills mb-3" id="pay-status-pills">
+  <button type="button" class="btn btn-dark" data-st="all" onclick="setPayStatus('all')">Barchasi (Arxiv) <span class="badge bg-secondary ms-1" id="pc-all">0</span></button>
+  <button type="button" class="btn btn-outline-warning text-dark fw-semibold" data-st="pending" onclick="setPayStatus('pending')">⏳ Kutilmoqda <span class="badge bg-warning text-dark ms-1" id="pc-pending">0</span></button>
+  <button type="button" class="btn btn-outline-success" data-st="approved" onclick="setPayStatus('approved')">✅ Tasdiqlangan <span class="badge bg-success ms-1" id="pc-approved">0</span></button>
+  <button type="button" class="btn btn-outline-danger" data-st="rejected" onclick="setPayStatus('rejected')">❌ Rad etilgan <span class="badge bg-danger ms-1" id="pc-rejected">0</span></button>
+  <button type="button" class="btn btn-outline-secondary" data-st="cancelled" onclick="setPayStatus('cancelled')">🚫 Muddati o'tgan <span class="badge bg-secondary ms-1" id="pc-cancelled">0</span></button>
+</div>
+
+<!-- Search & Filters -->
+<div class="card card-body shadow-sm mb-3 py-2 px-3">
+  <div class="row g-2 align-items-center">
+    <div class="col-12 col-md-5">
+      <div class="input-group input-group-sm">
+        <span class="input-group-text bg-light">🔎</span>
+        <input type="text" class="form-control" id="pay-search" placeholder="Haydovchi ismi, telefoni, mashina raqami yoki chek #ID...">
+        <button class="btn btn-outline-secondary" type="button" onclick="clearPaySearch()">✕</button>
+      </div>
+    </div>
+    <div class="col-6 col-md-2">
+      <select class="form-select form-select-sm" id="pay-period" onchange="loadPayments(1)">
+        <option value="all">Barcha vaqt</option>
+        <option value="today">Bugun</option>
+        <option value="week">Oxirgi 7 kun</option>
+        <option value="month">Bu oy</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <select class="form-select form-select-sm" id="pay-provider" onchange="loadPayments(1)">
+        <option value="all">Barcha manbalar</option>
+        <option value="manual_app">📱 Ilova (chek)</option>
+        <option value="manual_bot">🤖 Telegram bot</option>
+        <option value="atmos">💳 Atmos</option>
+        <option value="click">💳 Click</option>
+      </select>
+    </div>
+    <div class="col-12 col-md-3 text-md-end">
+      <span class="badge bg-warning text-dark me-1" id="pay-pending-count" style="display:none"></span>
+      <span class="small text-muted" id="pay-filter-sum"></span>
+    </div>
+  </div>
+</div>
+
+<input type="hidden" id="pay-status" value="all">
+
+<div class="table-responsive bg-white rounded shadow-sm">
+<table class="table table-hover table-sm align-middle mb-0" id="payments-table">
+<thead class="table-light"><tr><th>ID</th><th>Haydovchi</th><th>Summa</th><th>Manba</th><th>Holat</th><th>Chek arxivi</th><th>Yuborilgan vaqt</th><th>Tasdiqlangan / Amal</th></tr></thead>
 <tbody></tbody>
 </table>
 </div>
 <div id="payments-pager" class="mt-2"></div>
 <div class="modal fade" id="receipt-modal" tabindex="-1">
-<div class="modal-dialog modal-lg modal-dialog-centered">
+<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
 <div class="modal-content">
-<div class="modal-header"><h5 class="modal-title">Kvitansiya</h5>
-<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-<div class="modal-body text-center" id="receipt-body">Yuklanmoqda...</div>
+<div class="modal-header">
+  <h5 class="modal-title" id="receipt-modal-title">🧾 To'lov cheki (Arxiv)</h5>
+  <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+</div>
+<div class="modal-body text-center">
+  <div id="receipt-meta" class="text-start small bg-light border rounded p-2 mb-3"></div>
+  <div id="receipt-body">Yuklanmoqda...</div>
+</div>
+<div class="modal-footer">
+  <a id="receipt-download-btn" href="#" class="btn btn-sm btn-outline-primary" style="display:none" target="_blank" rel="noopener">⬇️ Chekni yuklab olish</a>
+  <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Yopish</button>
+</div>
 </div>
 </div>
 </div>"""
 
 PAYMENTS_JS = """<script>
 const PAY_STATUS={pending:{l:'Kutilmoqda',c:'bg-warning text-dark'},processing:{l:'Ishlanmoqda',c:'bg-info'},approved:{l:'Tasdiqlangan',c:'bg-success'},rejected:{l:'Rad etilgan',c:'bg-danger'},cancelled:{l:"Muddati o'tgan",c:'bg-secondary'}};
-const PAY_PROVIDER={manual_app:'Ilova',manual_bot:'Telegram',click:'Click'};
+const PAY_PROVIDER={manual_app:'📱 Ilova',manual_bot:'🤖 Telegram',atmos:'💳 Atmos',click:'💳 Click'};
 let payPage=1;
+let payItemsById={};
+
+function setPayStatus(val){
+  document.getElementById('pay-status').value=val;
+  syncPayPills(val);
+  loadPayments(1);
+}
+function syncPayPills(val){
+  document.querySelectorAll('#pay-status-pills button[data-st]').forEach(btn=>{
+    const f=btn.getAttribute('data-st');
+    const active=(f===val);
+    if(f==='all')btn.className=active?'btn btn-dark':'btn btn-outline-dark';
+    else if(f==='pending')btn.className=active?'btn btn-warning text-dark fw-bold':'btn btn-outline-warning text-dark fw-semibold';
+    else if(f==='approved')btn.className=active?'btn btn-success':'btn btn-outline-success';
+    else if(f==='rejected')btn.className=active?'btn btn-danger':'btn btn-outline-danger';
+    else if(f==='cancelled')btn.className=active?'btn btn-secondary':'btn btn-outline-secondary';
+  });
+}
+function clearPaySearch(){
+  const el=document.getElementById('pay-search');
+  if(el){el.value='';loadPayments(1);}
+}
 function loadPayments(page){
-payPage=page||payPage;
-const st=document.getElementById('pay-status').value;
-fetch('/admin/api/payments?status='+encodeURIComponent(st)+'&page='+payPage).then(r=>r.json()).then(d=>{
-if(!d||d.error||!Array.isArray(d.items)){adminError(d&&d.error?d.error:'To\\'lovlarni yuklab bo\\'lmadi');return;}
-const badge=document.getElementById('pay-pending-count');
-badge.textContent=d.pending_total?d.pending_total+' ta kutilmoqda':'';
-badge.style.display=d.pending_total?'':'none';
-const tb=document.querySelector('#payments-table tbody');
-tb.innerHTML='';
-if(!d.items.length)tb.innerHTML='<tr><td colspan="8" class="text-muted">To\\'lov yo\\'q</td></tr>';
-d.items.forEach(p=>{
-const st=PAY_STATUS[p.status]||{l:p.status,c:'bg-secondary'};
-const who=`<div>${esc(p.driver_name||('#'+Number(p.driver_id)))}${p.driver_blocked?' <span class="badge bg-danger">🚫</span>':''}</div>`+
-`<div class="text-muted small">${esc(p.driver_phone||'')} · balans: ${fmtNum(p.driver_balance)}</div>`;
-const bonusNote=p.status==='pending'&&p.first_bonus_pending?'<div class="text-success small">+50% bonus beriladi</div>':
-(p.bonus_amount?`<div class="text-success small">+${fmtNum(p.bonus_amount)} bonus</div>`:'');
-const receipt=p.has_receipt?`<button class="btn btn-sm btn-outline-secondary" onclick="showReceipt(${Number(p.id)})">Ko'rish</button>`:'<span class="text-muted">yo\\'q</span>';
-const act=p.status==='pending'
-  ?`<button class="btn btn-sm btn-success" onclick="approvePayment(${Number(p.id)},${Number(p.amount)})">Tasdiqlash</button>
-    <button class="btn btn-sm btn-outline-danger" onclick="rejectPayment(${Number(p.id)})">Rad etish</button>`
-  :`<span class="text-muted small">${esc(fmtDt(p.processed_at))}</span>`;
-tb.innerHTML+=`<tr><td>${Number(p.id)}</td><td>${who}</td><td><b>${fmtNum(p.amount)}</b> so'm${bonusNote}</td><td class="small">${esc(PAY_PROVIDER[p.provider]||p.provider)}</td><td><span class="badge ${st.c}">${esc(st.l)}</span></td><td>${receipt}</td><td class="small">${esc(fmtDt(p.created_at))}</td><td>${act}</td></tr>`;
-});
-renderPager('payments-pager',d,loadPayments);
-}).catch(()=>adminError('To\\'lovlarni yuklab bo\\'lmadi'));
+  payPage=page||payPage;
+  const st=document.getElementById('pay-status').value||'all';
+  const q=(document.getElementById('pay-search')||{}).value||'';
+  const period=(document.getElementById('pay-period')||{}).value||'all';
+  const provider=(document.getElementById('pay-provider')||{}).value||'all';
+  syncPayPills(st);
+  const qs='status='+encodeURIComponent(st)+'&page='+payPage+'&q='+encodeURIComponent(q.trim())+'&period='+encodeURIComponent(period)+'&provider='+encodeURIComponent(provider);
+  fetch('/admin/api/payments?'+qs).then(r=>r.json()).then(d=>{
+    if(!d||d.error||!Array.isArray(d.items)){adminError(d&&d.error?d.error:'To\\'lovlarni yuklab bo\\'lmadi');return;}
+    const badge=document.getElementById('pay-pending-count');
+    if(badge){
+      badge.textContent=d.pending_total?d.pending_total+' ta kutilmoqda':'';
+      badge.style.display=d.pending_total?'':'none';
+    }
+    if(d.counts){
+      ['all','pending','approved','rejected','cancelled'].forEach(k=>{
+        const el=document.getElementById('pc-'+k);
+        if(el&&d.counts[k]!==undefined)el.textContent=fmtNum(d.counts[k]);
+      });
+    }
+    if(d.summary){
+      const s=d.summary;
+      const setT=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
+      setT('ps-today-sum',fmtNum(s.today_total)+" so'm");
+      setT('ps-today-cnt',fmtNum(s.today_count)+' ta to\\'lov');
+      setT('ps-week-sum',fmtNum(s.week_total)+" so'm");
+      setT('ps-week-cnt',fmtNum(s.week_count)+' ta to\\'lov');
+      setT('ps-month-sum',fmtNum(s.month_total)+" so'm");
+      setT('ps-month-cnt',fmtNum(s.month_count)+' ta to\\'lov');
+      setT('ps-all-sum',fmtNum(s.all_approved_total)+" so'm");
+      setT('ps-all-cnt',fmtNum(s.all_approved_count)+' ta to\\'lov');
+      setT('pay-filter-sum',d.total?('Filtrda: '+fmtNum(d.total)+' ta · '+fmtNum(s.filtered_approved_total)+" so'm"):'');
+    }
+    const tb=document.querySelector('#payments-table tbody');
+    tb.innerHTML='';
+    payItemsById={};
+    if(!d.items.length)tb.innerHTML='<tr><td colspan="8" class="text-muted text-center py-4">To\\'lov topilmadi</td></tr>';
+    d.items.forEach(p=>{
+      payItemsById[p.id]=p;
+      const stInfo=PAY_STATUS[p.status]||{l:p.status,c:'bg-secondary'};
+      const who=`<div><a href="/admin/drivers?driver_id=${Number(p.driver_id)}" class="fw-semibold text-decoration-none text-dark">${esc(p.driver_name||('#'+Number(p.driver_id)))}</a>${p.driver_blocked?' <span class="badge bg-danger">🚫</span>':''}</div>`+
+        `<div class="text-muted small">${esc(p.driver_phone||'')}${p.driver_car?' · '+esc(p.driver_car):''} · balans: ${fmtNum(p.driver_balance)}</div>`;
+      const amtHtml=p.amount>0
+        ? `<b>${fmtNum(p.amount)}</b> so'm`
+        : '<span class="badge bg-warning text-dark">Chekda ko\\'ring</span>';
+      const bonusNote=p.bonus_amount?`<div class="text-success small">+${fmtNum(p.bonus_amount)} bonus</div>`:'';
+      const receipt=p.has_receipt
+        ? `<div class="d-flex gap-1 align-items-center">
+             <button class="btn btn-sm btn-outline-primary" onclick="showReceipt(${Number(p.id)})">🧾 Ko'rish</button>
+             <a class="btn btn-sm btn-outline-secondary" href="/admin/api/payments/${Number(p.id)}/receipt?download=1" title="Yuklab olish">⬇️</a>
+           </div>`
+        : '<span class="text-muted small">yo\\'q</span>';
+      const act=p.status==='pending'
+        ? `<div class="d-flex gap-1 flex-wrap">
+             <button class="btn btn-sm btn-success" onclick="approvePayment(${Number(p.id)},${Number(p.amount)})">✅ Tasdiqlash</button>
+             <button class="btn btn-sm btn-outline-danger" onclick="rejectPayment(${Number(p.id)})">❌ Rad</button>
+           </div>`
+        : `<span class="text-muted small">${p.processed_at?esc(fmtDt(p.processed_at)):'—'}</span>`;
+      const rowCls=p.status==='pending'?'table-warning':'';
+      tb.innerHTML+=`<tr class="${rowCls}"><td class="fw-bold">#${Number(p.id)}</td><td>${who}</td><td>${amtHtml}${bonusNote}</td><td class="small">${esc(PAY_PROVIDER[p.provider]||p.provider)}</td><td><span class="badge ${stInfo.c}">${esc(stInfo.l)}</span></td><td>${receipt}</td><td class="small">${esc(fmtDt(p.created_at))}</td><td>${act}</td></tr>`;
+    });
+    renderPager('payments-pager',d,loadPayments);
+  }).catch(()=>adminError('To\\'lovlarni yuklab bo\\'lmadi'));
 }
 function showReceipt(id){
-const body=document.getElementById('receipt-body');
-body.innerHTML='Yuklanmoqda...';
-new bootstrap.Modal(document.getElementById('receipt-modal')).show();
-const img=new Image();
-img.style.maxWidth='100%';
-img.onload=()=>{body.innerHTML='';body.appendChild(img);};
-img.onerror=()=>{body.innerHTML='<div class="alert alert-warning mb-0">Kvitansiyani yuklab bo\\'lmadi. Telegram orqali yuborilgan bo\\'lsa, bot ulanmagan bo\\'lishi mumkin.</div>';};
-img.src='/admin/api/payments/'+id+'/receipt';
+  const p=payItemsById[id];
+  const titleEl=document.getElementById('receipt-modal-title');
+  const metaEl=document.getElementById('receipt-meta');
+  const body=document.getElementById('receipt-body');
+  const dlBtn=document.getElementById('receipt-download-btn');
+  if(titleEl)titleEl.textContent='🧾 To\\'lov cheki #'+id;
+  if(metaEl){
+    if(p){
+      const stInfo=PAY_STATUS[p.status]||{l:p.status,c:'bg-secondary'};
+      metaEl.innerHTML=`<div class="row g-1">
+        <div class="col-md-6"><b>Haydovchi:</b> ${esc(p.driver_name||('#'+p.driver_id))} (${esc(p.driver_phone||'-')})</div>
+        <div class="col-md-6"><b>Summa:</b> ${p.amount?fmtNum(p.amount)+" so'm":'Aniqlanmagan'} · <span class="badge ${stInfo.c}">${esc(stInfo.l)}</span></div>
+        <div class="col-md-6"><b>Yuborilgan:</b> ${esc(fmtDt(p.created_at)||'-')}</div>
+        <div class="col-md-6"><b>Qayta ishlangan:</b> ${esc(fmtDt(p.processed_at)||'-')} · <b>Manba:</b> ${esc(PAY_PROVIDER[p.provider]||p.provider)}</div>
+      </div>`;
+    }else{
+      metaEl.innerHTML='';
+    }
+  }
+  if(dlBtn){
+    dlBtn.href='/admin/api/payments/'+id+'/receipt?download=1';
+    dlBtn.style.display='';
+  }
+  body.innerHTML='Yuklanmoqda...';
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('receipt-modal')).show();
+  const img=new Image();
+  img.style.maxWidth='100%';
+  img.style.maxHeight='70vh';
+  img.style.borderRadius='8px';
+  img.onload=()=>{body.innerHTML='';body.appendChild(img);};
+  img.onerror=()=>{body.innerHTML='<div class="alert alert-warning mb-0">Kvitansiyani yuklab bo\\'lmadi. Eski to\\'lov bo\\'lsa, fayl arxivlanmasdan oldin o\\'chib ketgan bo\\'lishi mumkin.</div>';};
+  img.src='/admin/api/payments/'+id+'/receipt';
 }
 const _payInFlight={};
 function approvePayment(id,amount){
-if(_payInFlight[id]){alert('Iltimos kutib turing...');return;}
-if(!confirm('To\\'lovni tasdiqlaysizmi?\\n\\n'+fmtNum(amount)+" so'm haydovchi balansiga qo'shiladi.\\nBu amalni bekor qilish mumkin emas."))return;
-_payInFlight[id]=true;
-fetch('/admin/api/payments/'+id+'/approve',{method:'POST'}).then(r=>r.json()).then(d=>{
-alert(d.detail||d.error||'OK');loadPayments();
-}).catch(()=>alert('Xatolik')).finally(()=>{delete _payInFlight[id];});
+  if(_payInFlight[id]){alert('Iltimos kutib turing...');return;}
+  let finalAmount=Number(amount)||0;
+  if(finalAmount<=0){
+    const raw=prompt("Chek summasi avtomatik aniqlanmagan.\\nChekda ko'rsatilgan aniq summani kiriting (masalan: 50000):");
+    if(raw===null)return;
+    const cleaned=String(raw).replace(/[\\s\\u00a0’',]/g,'');
+    if(!/^\\d+$/.test(cleaned)||parseInt(cleaned,10)<=0){alert("Summa noto'g'ri. Faqat musbat raqam kiriting.");return;}
+    finalAmount=parseInt(cleaned,10);
+  }
+  if(!confirm('To\\'lovni tasdiqlaysizmi?\\n\\n'+fmtNum(finalAmount)+" so'm haydovchi balansiga qo'shiladi.\\nBu amalni bekor qilish mumkin emas."))return;
+  _payInFlight[id]=true;
+  const opts={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:finalAmount})};
+  fetch('/admin/api/payments/'+id+'/approve',opts).then(r=>r.json()).then(d=>{
+    alert(d.detail||d.error||'OK');loadPayments();
+  }).catch(()=>alert('Xatolik')).finally(()=>{delete _payInFlight[id];});
 }
 function rejectPayment(id){
-if(_payInFlight[id]){alert('Iltimos kutib turing...');return;}
-if(!confirm('To\\'lovni rad etamizmi? Haydovchiga xabar boradi.'))return;
-_payInFlight[id]=true;
-fetch('/admin/api/payments/'+id+'/reject',{method:'POST'}).then(r=>r.json()).then(d=>{
-alert(d.detail||d.error||'OK');loadPayments();
-}).catch(()=>alert('Xatolik')).finally(()=>{delete _payInFlight[id];});
+  if(_payInFlight[id]){alert('Iltimos kutib turing...');return;}
+  if(!confirm('To\\'lovni rad etamizmi? Haydovchiga xabar boradi.'))return;
+  _payInFlight[id]=true;
+  fetch('/admin/api/payments/'+id+'/reject',{method:'POST'}).then(r=>r.json()).then(d=>{
+    alert(d.detail||d.error||'OK');loadPayments();
+  }).catch(()=>alert('Xatolik')).finally(()=>{delete _payInFlight[id];});
 }
+const paySearchEl=document.getElementById('pay-search');
+if(paySearchEl)paySearchEl.addEventListener('input',debounce(()=>loadPayments(1),350));
 loadPayments(1);
 </script>"""
 

@@ -65,6 +65,8 @@ async def handle_admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # the admin's next ordinary message was mass-sent to all drivers and passengers.
     if text in {
         kb.BTN_ADMIN_BACK,
+        kb.BTN_ADMIN_ONLINE,
+        kb.BTN_ADMIN_PAYMENTS,
         kb.BTN_ADMIN_STATS,
         kb.BTN_ADMIN_EXPORT,
         kb.BTN_ADMIN_MAINTENANCE,
@@ -80,6 +82,14 @@ async def handle_admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if text == kb.BTN_ADMIN_BACK:
         from app.bot.handlers.menu import start
         await start(update, context)
+        return
+    if text == kb.BTN_ADMIN_ONLINE:
+        from app import admin_commands as admcmd
+        await admcmd.cmd_online_drivers(update, context)
+        return
+    if text == kb.BTN_ADMIN_PAYMENTS:
+        from app import admin_commands as admcmd
+        await admcmd.cmd_payments(update, context)
         return
     if text == kb.BTN_ADMIN_STATS:
         await update.message.reply_text("📊 Statistika:", reply_markup=_stats_buttons())
@@ -157,8 +167,11 @@ async def stats_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         a_stat = p["all"]
         text = (
             "📈 <b>UMUMIY STATISTIKA</b>\n\n"
-            f"👨‍✈️ Haydovchilar: <b>{store.count_drivers()}</b> ta "
-            f"(✅ {p['verified_drivers']} tasdiqlangan | 🟢 {p['online_drivers']} onlayn)\n"
+            f"👨‍✈️ Haydovchilar: <b>{p['total_drivers']}</b> ta (✅ {p['verified_drivers']} tasdiqlangan)\n"
+            f"   🟢 Onlayn yoqilgan: <b>{p['online_drivers']}</b> ta "
+            f"(⚡ Ilova ochiq: <b>{p['live_ws_online']}</b> | 🔔 Push: <b>{p['online_push_ready']}</b>)\n"
+            f"   ⚪ Onlayn yoqilmagan: <b>{p['offline_drivers']}</b> ta "
+            f"(barchasi bo'yicha oflayn: {p['all_offline']} ta)\n"
             f"👤 Yo'lovchilar: <b>{p['app_users']}</b> ta (ilova) | <b>{store.count_passengers()}</b> ta (bot)\n"
             f"💰 Umumiy balans: <b>{money(store.total_balance_sum())} so'm</b>\n"
             f"🚫 Bloklangan: <b>{len(store.list_banned_ids())}</b> ta\n\n"
@@ -166,12 +179,19 @@ async def stats_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"📅 <b>Bugun:</b> {t_stat['total']} ta zakas | ✅ {t_stat['completed']} bajarildi | ❌ {t_stat['cancelled']} otkaz\n"
             f"📆 <b>1 haftada (7 kun):</b> {w_stat['total']} ta zakas | ✅ {w_stat['completed']} bajarildi | ❌ {w_stat['cancelled']} otkaz\n"
             f"🗓 <b>1 oyda (30 kun):</b> {m_stat['total']} ta zakas | ✅ {m_stat['completed']} bajarildi | ❌ {m_stat['cancelled']} otkaz\n"
-            f"📊 <b>Jami (barcha vaqt):</b> {a_stat['total']} ta zakas | ✅ {a_stat['completed']} bajarildi | ❌ {a_stat['cancelled']} otkaz"
+            f"📊 <b>Jami (barcha vaqt):</b> {a_stat['total']} ta zakas | ✅ {a_stat['completed']} bajarildi | ❌ {a_stat['cancelled']} otkaz\n\n"
+            f"🕒 <i>Yangilandi: {p['as_of_local']}</i>"
         )
-        buttons = InlineKeyboardMarkup([[
-            InlineKeyboardButton("📦 Zakaslar batafsil", callback_data="stat_orders"),
-            InlineKeyboardButton("🔄 Yangilash", callback_data="stat_overview"),
-        ]])
+        buttons = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("🟢 Onlayn / Oflayn", callback_data="adm_onl:online:1"),
+                InlineKeyboardButton("💳 To'lovlar arxivi", callback_data="adm_pay:all:1"),
+            ],
+            [
+                InlineKeyboardButton("📦 Zakaslar batafsil", callback_data="stat_orders"),
+                InlineKeyboardButton("🔄 Yangilash", callback_data="stat_overview"),
+            ],
+        ])
         try:
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=buttons)
         except Exception:

@@ -808,6 +808,7 @@ class BotStore:
     def order_period_stats(self) -> dict:
         """Compute order & cancel ('otkaz') counts for Today, 1 Week (7d), 1 Month (30d), and All Time."""
         from app.models import User
+        from app.services.driver_presence import get_driver_online_snapshot
         from app.utils.timefmt import local_day_start_utc
 
         now = datetime.utcnow()
@@ -833,16 +834,22 @@ class BotStore:
                 }
 
             app_users = session.query(User).count()
-            online_drivers = session.query(Driver).filter_by(is_online=True).count()
-            verified_drivers = session.query(Driver).filter_by(is_verified=True).count()
+            presence = get_driver_online_snapshot(session)
             return {
                 "today": _period(today_start),
                 "week": _period(week_start),
                 "month": _period(month_start),
                 "all": _period(None),
                 "app_users": app_users,
-                "online_drivers": online_drivers,
-                "verified_drivers": verified_drivers,
+                "total_drivers": presence["total_drivers"],
+                "online_drivers": presence["verified_online"],
+                "offline_drivers": presence["verified_offline"],
+                "verified_drivers": presence["verified_active_total"],
+                "live_ws_online": presence["live_ws_online"],
+                "online_push_ready": presence["online_push_ready"],
+                "all_online": presence["all_online"],
+                "all_offline": presence["all_offline"],
+                "as_of_local": presence["as_of_local"],
             }
         finally:
             session.close()

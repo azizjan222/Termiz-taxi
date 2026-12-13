@@ -212,8 +212,7 @@ FAQ_PATTERNS = [
             "3. Summani tanlang yoki yozing\n"
             "4. Karta: ilovada ko'rsatilgan karta\n"
             "5. To'lab, chekni botga rasm qilib yuboring\n"
-            "6. Admin tasdiqlashi bilan balans to'ldiriladi\n\n"
-            "🎁 Birinchi to'lovda 50% BONUS!"
+            "6. Admin tasdiqlashi bilan balans to'ldiriladi"
         ),
     },
     {
@@ -286,9 +285,8 @@ FAQ_PATTERNS = [
         "keywords": ["bonus", "tovuz", "rag'bat", "ragbat"],
         "answer": (
             "🎁 Bonuslar:\n\n"
-            "• 🎉 Birinchi to'lovda 50% BONUS\n"
-            "• Tez-tez zakas oluvchi haydovchilarga maxsus bonuslar bor!\n\n"
-            "Batafsil ma'lumot uchun adminga murojaat qiling: @{support}"
+            "• Yangi haydovchilar uchun bepul sinov davri mavjud\n"
+            "• Faol haydovchilar uchun aksiyalar haqida adminga murojaat qiling: @{support}"
         ),
     },
     {

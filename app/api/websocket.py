@@ -55,6 +55,23 @@ class WebSocketManager:
         clients = self.passenger_clients.get(user_id, set())
         await self._send_many(clients, message)
 
+    def get_connected_driver_telegram_ids(self) -> Set[int]:
+        """Return telegram_ids of drivers with at least one currently open WebSocket."""
+        connected: Set[int] = set()
+        dead: list[web.WebSocketResponse] = []
+        for tg_id, sockets in list(self.driver_clients.items()):
+            alive = False
+            for ws in list(sockets):
+                if ws.closed:
+                    dead.append(ws)
+                else:
+                    alive = True
+            if alive:
+                connected.add(tg_id)
+        for ws in dead:
+            self.remove(ws)
+        return connected
+
     async def broadcast_to_drivers(self, message: dict):
         """Broadcast new order to all online drivers."""
         await self._send_many(self.broadcast_clients, message)
