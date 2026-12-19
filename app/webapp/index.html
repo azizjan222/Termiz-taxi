@@ -10,22 +10,27 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
-      --bg: #F4F6F9;
+      --bg: #F3F7F6;
       --surface: #FFFFFF;
-      --surface-alt: #EDF1F5;
-      --border: #E2E8F0;
+      --surface-alt: #EAF1EF;
+      --border: #DCE7E4;
       --text: #0F172A;
       --text-secondary: #475569;
       --text-muted: #64748B;
       --accent: #0F766E;
       --accent-strong: #0D9488;
-      --accent-soft: #CCFBF1;
-      --accent-ink: #064E3B;
+      --accent-deep: #064E3B;
+      --accent-soft: #ECFDF5;
+      --accent-border: #99F6E4;
+      --accent-ink: #065F46;
+      --amber: #D97706;
+      --amber-soft: #FFFBEB;
       --success: #059669;
       --warn: #D97706;
       --danger: #DC2626;
-      --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
-      --radius-lg: 20px;
+      --shadow: 0 2px 12px rgba(6, 78, 59, 0.06);
+      --radius-xl: 22px;
+      --radius-lg: 18px;
       --radius-md: 14px;
       --radius-sm: 10px;
       --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -33,33 +38,42 @@
     }
 
     html.dark {
-      --bg: #090E1A;
-      --surface: #111827;
-      --surface-alt: #1E293B;
-      --border: #243044;
+      --bg: #080E18;
+      --surface: #111927;
+      --surface-alt: #1A2436;
+      --border: #243247;
       --text: #F8FAFC;
       --text-secondary: #CBD5E1;
       --text-muted: #94A3B8;
-      --accent: #10B981;
-      --accent-strong: #059669;
-      --accent-soft: rgba(16, 185, 129, 0.14);
-      --accent-ink: #A7F3D0;
+      --accent: #14B8A6;
+      --accent-strong: #0D9488;
+      --accent-deep: #064E3B;
+      --accent-soft: rgba(20, 184, 166, 0.14);
+      --accent-border: rgba(20, 184, 166, 0.35);
+      --accent-ink: #99F6E4;
+      --amber: #FBBF24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
       --success: #34D399;
       --warn: #FBBF24;
       --danger: #F87171;
-      --shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+      --shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
     }
 
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
 
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      max-width: 100%;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font-sans);
       font-size: 15px;
-      line-height: 1.5;
+      line-height: 1.45;
       min-height: 100vh;
       overflow-x: hidden;
     }
@@ -69,18 +83,19 @@
     .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
     .tabular { font-variant-numeric: tabular-nums; }
 
-    /* App Shell */
+    /* Top Bar (Compact 52px mobile header, 3 clean zones) */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 30;
-      height: 54px;
-      padding: 0 16px;
+      height: 52px;
+      width: 100%;
+      padding: 0 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      gap: 10px;
+      background: color-mix(in srgb, var(--surface) 90%, transparent);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
@@ -89,9 +104,24 @@
     .brand {
       font-size: 17px;
       font-weight: 800;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
       color: var(--text);
       white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #064E3B, #0D9488);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       flex-shrink: 0;
     }
 
@@ -108,7 +138,7 @@
       background: var(--surface-alt);
       border-radius: 10px;
       padding: 2px;
-      gap: 2px;
+      gap: 1px;
     }
 
     .lang-btn {
@@ -116,10 +146,10 @@
       background: transparent;
       color: var(--text-secondary);
       font-family: var(--font-sans);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
-      padding: 6px 8px;
-      min-height: 32px;
+      padding: 6px 7px;
+      min-height: 30px;
       border-radius: 8px;
       cursor: pointer;
       white-space: nowrap;
@@ -129,60 +159,290 @@
     .lang-btn.active {
       background: var(--surface);
       color: var(--accent);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
     }
 
     .icon-btn {
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
-      width: 38px;
-      height: 38px;
+      width: 36px;
+      height: 36px;
       border-radius: 10px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      flex-shrink: 0;
       transition: transform 0.12s ease;
     }
+    .icon-btn:active { transform: scale(0.94); }
 
-    .icon-btn:active { transform: scale(0.95); }
-
+    /* Main Container */
     .container {
       width: 100%;
       max-width: 1040px;
       margin: 0 auto;
-      padding: 16px 16px 96px;
+      padding: 14px 14px calc(86px + env(safe-area-inset-bottom, 0px));
     }
 
-    /* Responsive Desktop Grid */
+    /* Bulletproof Zero-Overflow Grid */
     .split-grid {
       display: grid;
-      grid-template-columns: 1fr;
-      gap: 16px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+      width: 100%;
     }
+    .split-grid > * { min-width: 0; max-width: 100%; }
 
     @media (min-width: 860px) {
       .container { padding: 24px 24px 104px; }
       .split-grid {
-        grid-template-columns: 1.2fr 0.8fr;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
         align-items: start;
       }
-      .kpi-grid { grid-template-columns: repeat(4, 1fr) !important; }
-      .cards-grid { grid-template-columns: repeat(2, 1fr) !important; }
+      .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+      .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
     }
 
-    /* Cards & Surfaces (single elevation level, hairline border) */
+    /* Cards & Surfaces */
     .card {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 18px;
+      border-radius: var(--radius-xl);
+      padding: 16px;
       box-shadow: var(--shadow);
     }
 
-    .card + .card { margin-top: 14px; }
+    .card + .card { margin-top: 12px; }
 
+    /* Greeting Header */
+    .greeting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 0 2px;
+    }
+
+    .greeting-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin: 0;
+      color: var(--text);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .greeting-accent { color: var(--accent); }
+
+    .greeting-meta {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Live Active Order Banner (Sarix Go style) */
+    .active-banner {
+      width: 100%;
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      background: linear-gradient(135deg, #064E3B 0%, #0F766E 65%, #0D9488 100%);
+      color: #FFFFFF;
+      box-shadow: 0 8px 22px rgba(6, 78, 59, 0.24);
+    }
+
+    .active-banner-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .active-banner-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .radar-ring-wrap {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .radar-ring-pulse {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(167, 243, 208, 0.7);
+      animation: radarPulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+
+    .radar-ring-core {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #A7F3D0;
+    }
+
+    @keyframes radarPulse {
+      0% { transform: scale(0.5); opacity: 0.95; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    .active-banner-status {
+      font-size: 12px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.85);
+    }
+
+    .active-banner-route {
+      font-size: 16px;
+      font-weight: 800;
+      color: #FFFFFF;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .active-banner-driver {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .active-banner-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn-ghost-white {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-solid-white {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      border: 0;
+      background: #FFFFFF;
+      color: #064E3B;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    /* Recent Routes Quick Repeat */
+    .recent-wrap {
+      margin-bottom: 12px;
+    }
+    .recent-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      padding-left: 2px;
+    }
+    .recent-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    @media (min-width: 480px) {
+      .recent-grid.two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .recent-btn {
+      width: 100%;
+      min-width: 0;
+      min-height: 48px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-sans);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+    .recent-btn:active { transform: scale(0.985); }
+    .recent-btn:hover { border-color: var(--accent); }
+    .recent-ico {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .recent-text {
+      min-width: 0;
+      flex: 1;
+    }
+    .recent-route {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .recent-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* Section Headings */
     .section-title {
       font-size: 18px;
       font-weight: 800;
@@ -194,44 +454,463 @@
     .section-sub {
       font-size: 13px;
       color: var(--text-muted);
-      margin: 0 0 16px;
+      margin: 0 0 14px;
     }
 
-    /* Segmented Tabs */
-    .segmented {
+    .block-head {
       display: flex;
-      gap: 4px;
-      background: var(--surface-alt);
-      padding: 4px;
-      border-radius: 12px;
-      overflow-x: auto;
-      scrollbar-width: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 16px 0 8px;
     }
-    .segmented::-webkit-scrollbar { display: none; }
 
-    .seg-btn {
-      flex: 1;
-      min-height: 42px;
-      padding: 8px 12px;
-      border: 0;
-      border-radius: 9px;
-      background: transparent;
+    .block-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .block-label svg {
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    /* 3-Mode Service Selector (Zero-Overflow Grid) */
+    .service-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .svc-card {
+      min-width: 0;
+      min-height: 68px;
+      padding: 10px 6px;
+      border-radius: var(--radius-md);
+      border: 1.5px solid var(--border);
+      background: var(--bg);
       color: var(--text-secondary);
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+    }
+    .svc-card:active { transform: scale(0.97); }
+    .svc-card svg { width: 22px; height: 22px; flex-shrink: 0; }
+    .svc-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+    .svc-card.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+    .svc-card.active svg { color: var(--accent); }
+    .svc-card[data-service="parcel"].active {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+    .svc-card[data-service="parcel"].active svg { color: var(--amber); }
+
+    /* Signature Sarix Go Vertical A -> B Route Card */
+    .route-card {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 6px 10px 6px 12px;
+    }
+
+    .route-spine {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 0;
+      width: 14px;
+      flex-shrink: 0;
+    }
+
+    .dot-from {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+      flex-shrink: 0;
+    }
+
+    .route-line {
+      width: 2px;
+      flex: 1;
+      min-height: 26px;
+      margin: 4px 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        var(--border) 0,
+        var(--border) 4px,
+        transparent 4px,
+        transparent 8px
+      );
+    }
+
+    .dot-to {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 0 3px var(--amber-soft);
+      flex-shrink: 0;
+    }
+
+    .route-rows {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .route-stop-btn {
+      width: 100%;
+      min-width: 0;
+      min-height: 54px;
+      padding: 8px 4px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      font-family: var(--font-sans);
+    }
+
+    .route-stop-btn + .route-stop-btn {
+      border-top: 1px solid var(--border);
+    }
+
+    .route-stop-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      line-height: 1.2;
+    }
+
+    .route-stop-city {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    .route-stop-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
+    }
+
+    .route-swap-col {
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .swap-circle {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .swap-circle:active { transform: rotate(180deg) scale(0.92); }
+
+    /* Live Pitak Radar (Zero-Overflow 3-Column Strip) */
+    .radar-card {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+
+    .radar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .radar-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .radar-route {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .radar-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .radar-cell {
+      min-width: 0;
+      background: var(--surface);
+      border-radius: var(--radius-sm);
+      padding: 8px 6px;
+      text-align: center;
+    }
+
+    .radar-num {
+      font-family: var(--font-mono);
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .radar-lbl {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .radar-front-note {
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--success);
+      text-align: center;
+    }
+
+    /* Departure Time Wrapped Grid (No horizontal blowout) */
+    .time-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .time-btn {
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 0.16s ease, color 0.16s ease;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
 
-    .seg-btn.active {
-      background: var(--surface);
+    .time-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    /* Passenger Count Segmented Bar (Sarix Go style) */
+    .seats-track {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 13px;
+    }
+
+    .seat-btn {
+      min-height: 44px;
+      border-radius: 10px;
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+    }
+    .seat-btn:active { transform: scale(0.95); }
+    .seat-btn.active {
+      background: linear-gradient(135deg, #064E3B, #0D9488);
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(6, 78, 59, 0.25);
+    }
+
+    .fullcar-toggle {
+      border: 1px solid var(--border);
+      background: var(--bg);
       color: var(--accent);
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      min-height: 32px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .fullcar-toggle.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
     }
 
-    /* Form Controls */
+    /* Payment Method (Cash / Card) */
+    .two-col-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .choice-btn {
+      min-width: 0;
+      min-height: 46px;
+      padding: 10px 11px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      text-align: left;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .choice-btn-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .choice-btn-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .choice-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .choice-check {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* Bonus Switch Row */
+    .bonus-row {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .bonus-row.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .switch-btn {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      border-radius: 999px;
+      border: 0;
+      background: var(--border);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.18s ease;
+    }
+    .switch-btn::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.18s ease;
+    }
+    .switch-btn.on { background: var(--accent); }
+    .switch-btn.on::after { transform: translateX(20px); }
+
+    /* Form Inputs */
     .field-label {
       display: block;
       font-size: 12.5px;
@@ -240,16 +919,10 @@
       margin-bottom: 6px;
     }
 
-    .route-box {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      gap: 8px;
-      align-items: end;
-      margin-top: 14px;
-    }
-
-    .select, .input {
+    .input {
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
       min-height: 46px;
       padding: 10px 12px;
       border-radius: var(--radius-sm);
@@ -262,182 +935,73 @@
       outline: none;
       transition: border-color 0.15s ease;
     }
+    .input:focus { border-color: var(--accent); }
 
-    .select:focus, .input:focus {
-      border-color: var(--accent);
-    }
-
-    .swap-btn {
-      width: 44px;
-      height: 46px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--surface-alt);
-      color: var(--accent);
-      font-size: 18px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 0.15s ease;
-    }
-    .swap-btn:active { transform: rotate(180deg); }
-
-    /* Live Pitak Radar (Signature Innovation) */
-    .radar-strip {
-      margin-top: 14px;
+    /* Sarix Go Order Summary Card + CTA */
+    .summary-box {
+      margin-top: 16px;
       padding: 14px;
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-lg);
       background: var(--surface-alt);
-    }
-
-    .radar-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .radar-title {
-      font-size: 13px;
-      font-weight: 800;
-      color: var(--accent);
-    }
-
-    .radar-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 14px;
-      font-size: 13px;
-      color: var(--text-secondary);
-    }
-
-    .radar-meta strong {
-      color: var(--text);
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* Option toggles */
-    .option-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-      margin-top: 12px;
-    }
-
-    .opt-btn {
-      min-height: 44px;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
       border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text-secondary);
-      font-family: var(--font-sans);
-      font-size: 13px;
-      font-weight: 700;
-      text-align: left;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
 
-    .opt-btn.active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-    }
-
-    .seats-row {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin-top: 6px;
-    }
-
-    .seat-btn {
-      min-height: 44px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font-mono);
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .seat-btn.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #FFFFFF;
-    }
-
-    .preset-row {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding-bottom: 2px;
-      scrollbar-width: none;
-    }
-    .preset-row::-webkit-scrollbar { display: none; }
-
-    .preset-btn {
-      min-height: 40px;
-      padding: 8px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text-secondary);
-      font-family: var(--font-sans);
-      font-size: 13px;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-
-    .preset-btn.active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-    }
-
-    /* Fare Summary & Primary CTA */
-    .fare-bar {
+    .summary-top {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      padding: 14px 0 12px;
-      margin-top: 14px;
-      border-top: 1px solid var(--border);
+      gap: 10px;
     }
 
-    .fare-label {
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-secondary);
+    .summary-kicker {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
     }
 
     .fare-amount {
       font-family: var(--font-mono);
-      font-size: 22px;
-      font-weight: 700;
+      font-size: 21px;
+      font-weight: 800;
       color: var(--text);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .summary-route {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--text);
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .summary-meta {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+    }
+
+    .promo-feedback {
+      margin-top: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--success);
     }
 
     .btn-primary {
       width: 100%;
-      min-height: 50px;
-      padding: 12px 20px;
+      min-height: 52px;
+      padding: 12px 18px;
+      margin-top: 12px;
       border: 0;
       border-radius: var(--radius-md);
-      background: linear-gradient(135deg, #0F766E, #059669);
+      background: linear-gradient(135deg, #064E3B 0%, #0F766E 55%, #0D9488 100%);
       color: #FFFFFF;
       font-family: var(--font-sans);
       font-size: 15.5px;
@@ -447,6 +1011,7 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
+      box-shadow: 0 6px 18px rgba(6, 78, 59, 0.24);
       transition: transform 0.14s ease, opacity 0.14s ease;
     }
     .btn-primary:active { transform: scale(0.985); }
@@ -454,13 +1019,13 @@
 
     .btn-secondary {
       min-height: 44px;
-      padding: 10px 14px;
+      padding: 9px 13px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
       background: var(--surface-alt);
       color: var(--text);
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       text-decoration: none;
@@ -473,13 +1038,13 @@
 
     .btn-danger {
       min-height: 44px;
-      padding: 10px 14px;
+      padding: 9px 13px;
       border-radius: var(--radius-sm);
       border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
       background: color-mix(in srgb, var(--danger) 10%, transparent);
       color: var(--danger);
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
@@ -491,13 +1056,13 @@
 
     .btn-success {
       min-height: 44px;
-      padding: 10px 14px;
+      padding: 9px 13px;
       border-radius: var(--radius-sm);
       border: 0;
       background: var(--success);
       color: #FFFFFF;
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
@@ -507,6 +1072,42 @@
       white-space: nowrap;
     }
 
+    /* Segmented Tabs (Admin & Filters — strictly contained inside 100%) */
+    .segmented {
+      display: flex;
+      gap: 4px;
+      width: 100%;
+      max-width: 100%;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 12px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .segmented::-webkit-scrollbar { display: none; }
+
+    .seg-btn {
+      flex: 1 0 auto;
+      min-height: 40px;
+      padding: 7px 11px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
     /* Clean Unboxed Metadata & Lists */
     .meta-line {
       font-size: 12.5px;
@@ -514,9 +1115,8 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      gap: 5px 6px;
     }
-
     .meta-sep { opacity: 0.45; }
 
     .status-text { font-weight: 700; }
@@ -525,54 +1125,59 @@
     .status-completed { color: var(--accent); }
     .status-cancelled, .status-rejected, .status-expired, .status-offline { color: var(--danger); }
 
-    /* KPI Grid */
+    /* KPI & Admin Lists */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
       margin-bottom: 14px;
     }
 
     .kpi-card {
+      min-width: 0;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      padding: 14px;
+      padding: 13px;
     }
 
     .kpi-label {
       font-size: 12px;
       font-weight: 600;
       color: var(--text-muted);
-      margin-bottom: 6px;
+      margin-bottom: 5px;
     }
 
     .kpi-value {
       font-family: var(--font-mono);
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 700;
       color: var(--text);
       font-variant-numeric: tabular-nums;
       line-height: 1.2;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .kpi-sub {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--text-secondary);
       margin-top: 4px;
     }
 
     .cards-grid {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 10px;
     }
 
     .row-card {
+      min-width: 0;
+      max-width: 100%;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      padding: 14px 16px;
+      padding: 14px;
     }
 
     .row-head {
@@ -582,11 +1187,13 @@
       gap: 10px;
       margin-bottom: 6px;
     }
+    .row-head > div { min-width: 0; }
 
     .row-title {
       font-size: 15px;
       font-weight: 700;
       color: var(--text);
+      word-break: break-word;
     }
 
     .row-actions {
@@ -602,16 +1209,58 @@
       display: flex;
       gap: 8px;
       margin: 12px 0;
+      width: 100%;
+    }
+    .search-row .input { flex: 1; min-width: 0; }
+
+    /* City Picker List inside Modal */
+    .city-list {
+      display: flex;
+      flex-direction: column;
+      margin-top: 10px;
+      max-height: 55vh;
+      overflow-y: auto;
     }
 
-    /* Bottom Navigation (Thumb-zone, <= 64px) */
+    .city-item {
+      width: 100%;
+      min-height: 52px;
+      padding: 10px 12px;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font-sans);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      border-radius: 10px;
+      transition: background 0.12s ease;
+    }
+    .city-item:last-child { border-bottom: 0; }
+    .city-item:active { background: var(--surface-alt); }
+    .city-item.selected { background: var(--accent-soft); color: var(--accent-ink); }
+    .city-item-name { font-size: 15px; font-weight: 700; }
+    .city-item-price {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .city-item.selected .city-item-price { color: var(--accent); font-weight: 700; }
+
+    /* Bottom Navigation */
     .bottom-nav {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
       z-index: 40;
-      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      background: color-mix(in srgb, var(--surface) 94%, transparent);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
@@ -623,7 +1272,7 @@
       margin: 0 auto;
       display: grid;
       grid-auto-flow: column;
-      grid-auto-columns: 1fr;
+      grid-auto-columns: minmax(0, 1fr);
       gap: 4px;
     }
 
@@ -644,25 +1293,20 @@
       cursor: pointer;
       transition: color 0.15s ease, background 0.15s ease;
     }
-
-    .nav-btn.active {
-      color: var(--accent);
-      background: var(--accent-soft);
-    }
-
+    .nav-btn.active { color: var(--accent); background: var(--accent-soft); }
     .nav-btn svg { width: 21px; height: 21px; }
 
-    /* Modal / Bottom Sheet */
+    /* Bottom Sheet Modals */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       z-index: 60;
-      background: rgba(2, 6, 23, 0.72);
+      background: rgba(2, 6, 23, 0.7);
       backdrop-filter: blur(4px);
       display: none;
       align-items: flex-end;
       justify-content: center;
-      padding: 12px;
+      padding: 10px;
     }
     .modal-backdrop.open { display: flex; }
 
@@ -674,8 +1318,14 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 18px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+      padding: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+      animation: sheetUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes sheetUp {
+      from { transform: translateY(24px); opacity: 0.6; }
+      to { transform: translateY(0); opacity: 1; }
     }
 
     .sheet-handle {
@@ -695,10 +1345,29 @@
       display: block;
     }
 
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .preset-btn {
+      min-height: 38px;
+      padding: 7px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
     /* Toast */
     .toast {
       position: fixed;
-      top: 66px;
+      top: 62px;
       left: 50%;
       transform: translateX(-50%) translateY(-14px);
       z-index: 80;
@@ -711,20 +1380,21 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.18s ease, transform 0.18s ease;
-      max-width: 90vw;
+      max-width: calc(100vw - 28px);
       text-align: center;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
     .hidden { display: none !important; }
+    .mt-10 { margin-top: 10px; }
     .mt-12 { margin-top: 12px; }
     .mt-16 { margin-top: 16px; }
 
     .empty-state {
       text-align: center;
-      padding: 36px 16px;
+      padding: 28px 14px;
       color: var(--text-muted);
-      font-size: 14px;
+      font-size: 13.5px;
     }
 
     .loading-center {
@@ -748,11 +1418,20 @@
     }
 
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Sarix Go</div>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+      </span>
+      <span>Sarix Go</span>
+    </div>
     <div class="topbar-controls">
       <div class="lang-group" id="langGroup" role="group" aria-label="Language">
         <button class="lang-btn" data-lang="uz">O‘z</button>
@@ -779,46 +1458,111 @@
       <a class="btn-primary" id="otLink" href="https://t.me/termizsariosiyotaxi_bot" target="_blank" rel="noopener noreferrer">Telegramda ochish</a>
     </section>
 
-    <!-- PASSENGER: BOOK TAXI VIEW -->
+    <!-- PASSENGER: BOOK TAXI VIEW (Sarix Go Native App Parity) -->
     <section id="viewBook" class="hidden">
+      <!-- Greeting & Bonus Summary -->
+      <div class="greeting-row">
+        <div style="min-width:0;flex:1;">
+          <h1 class="greeting-title" id="greetingTitle">Sarix Go</h1>
+          <div class="greeting-meta" id="greetingSub"></div>
+        </div>
+      </div>
+
+      <!-- Live Active Order / Searching Banner (Pinned at top whenever active) -->
+      <div id="activeBannerWrap" class="hidden"></div>
+
+      <!-- Quick-Repeat Recent Routes (from real user history) -->
+      <div id="recentRoutesWrap" class="recent-wrap hidden">
+        <div class="recent-label" data-i18n="recentRoutesTitle"></div>
+        <div class="recent-grid" id="recentRoutesGrid"></div>
+      </div>
+
       <div class="split-grid">
         <div class="card">
-          <h1 class="section-title" data-i18n="bookTitle"></h1>
-          <p class="section-sub" data-i18n="bookSub"></p>
-
-          <!-- Service Type -->
-          <div class="segmented" id="serviceSeg">
-            <button class="seg-btn active" data-service="taxi" data-i18n="svcTaxi"></button>
-            <button class="seg-btn" data-service="full_car" data-i18n="svcFullCar"></button>
-            <button class="seg-btn" data-service="parcel" data-i18n="svcParcel"></button>
+          <!-- 3-Mode Service Selector -->
+          <div class="service-grid" id="serviceSeg" role="tablist">
+            <button type="button" class="svc-card active" data-service="taxi">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M9 5h6"/></svg>
+              <span class="svc-name" data-i18n="svcTaxi"></span>
+            </button>
+            <button type="button" class="svc-card" data-service="full_car">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3"/><path d="M3 16h18"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M8 10h8"/></svg>
+              <span class="svc-name" data-i18n="svcFullCar"></span>
+            </button>
+            <button type="button" class="svc-card" data-service="parcel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span class="svc-name" data-i18n="svcParcel"></span>
+            </button>
           </div>
 
-          <!-- Route From / To -->
-          <div class="route-box">
-            <div>
-              <label class="field-label" for="fromCity" data-i18n="fromLabel"></label>
-              <select class="select" id="fromCity"></select>
+          <!-- Signature Sarix Go Vertical A -> B Route Card -->
+          <div class="route-card">
+            <div class="route-spine" aria-hidden="true">
+              <span class="dot-from"></span>
+              <span class="route-line"></span>
+              <span class="dot-to"></span>
             </div>
-            <button type="button" class="swap-btn" id="swapCitiesBtn" aria-label="Swap cities">⇄</button>
-            <div>
-              <label class="field-label" for="toCity" data-i18n="toLabel"></label>
-              <select class="select" id="toCity"></select>
+            <div class="route-rows">
+              <button type="button" class="route-stop-btn" id="pickFromBtn">
+                <span class="route-stop-kicker" data-i18n="fromLabel"></span>
+                <span class="route-stop-city" id="fromCityDisplay">Termiz</span>
+                <span class="route-stop-sub" id="fromAddrPreview"></span>
+              </button>
+              <button type="button" class="route-stop-btn" id="pickToBtn">
+                <span class="route-stop-kicker" data-i18n="toLabel"></span>
+                <span class="route-stop-city" id="toCityDisplay">Sariosiyo</span>
+                <span class="route-stop-sub" id="toPriceHint"></span>
+              </button>
+            </div>
+            <div class="route-swap-col">
+              <button type="button" class="swap-circle" id="swapCitiesBtn" aria-label="Swap cities">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+              </button>
             </div>
           </div>
 
-          <!-- Live Pitak Radar (Signature Innovation) -->
-          <div class="radar-strip" id="pitakRadar">
+          <!-- Live Pitak Radar (Zero-Overflow 3-Column Metrics) -->
+          <div class="radar-card" id="pitakRadar">
             <div class="radar-head">
               <span class="radar-title" data-i18n="radarTitle"></span>
-              <span class="meta-line" id="radarRouteLabel"></span>
+              <span class="radar-route" id="radarRouteLabel"></span>
             </div>
-            <div class="radar-meta" id="radarMetrics"></div>
+            <div class="radar-grid">
+              <div class="radar-cell">
+                <div class="radar-num" id="radarDriversVal">—</div>
+                <div class="radar-lbl" data-i18n="radarDriversShort"></div>
+              </div>
+              <div class="radar-cell">
+                <div class="radar-num" id="radarFillingVal">—</div>
+                <div class="radar-lbl" data-i18n="radarFillingShort"></div>
+              </div>
+              <div class="radar-cell">
+                <div class="radar-num" id="radarSeatsVal">—</div>
+                <div class="radar-lbl" data-i18n="radarSeatsShort"></div>
+              </div>
+            </div>
+            <div class="radar-front-note hidden" id="radarFrontNote"></div>
           </div>
 
-          <!-- Seats (taxi only) -->
-          <div id="seatsBlock" class="mt-16">
-            <label class="field-label" data-i18n="seatsLabel"></label>
-            <div class="seats-row" id="seatsRow">
+          <!-- Departure Time (Sarix Go order step 1) -->
+          <div class="block-head">
+            <span class="block-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span data-i18n="departureLabel"></span>
+            </span>
+          </div>
+          <div class="time-grid" id="timePresets"></div>
+
+          <!-- Passengers Count + 1-tap Full Car Shortcut (Taxi / Full Car) -->
+          <div id="seatsBlock">
+            <div class="block-head">
+              <span class="block-label">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span data-i18n="seatsLabel"></span>
+              </span>
+              <button type="button" class="fullcar-toggle" id="quickFullCarBtn" data-i18n="svcFullCar"></button>
+            </div>
+            <div class="seats-track" id="seatsRow">
               <button type="button" class="seat-btn active" data-seats="1">1</button>
               <button type="button" class="seat-btn" data-seats="2">2</button>
               <button type="button" class="seat-btn" data-seats="3">3</button>
@@ -826,62 +1570,126 @@
             </div>
           </div>
 
-          <!-- Pickup Type & Comfort Options -->
-          <div id="optionsBlock" class="mt-16">
-            <label class="field-label" data-i18n="optionsLabel"></label>
-            <div class="segmented" id="pickupSeg">
-              <button type="button" class="seg-btn active" data-pickup="door" data-i18n="pickupDoor"></button>
-              <button type="button" class="seg-btn" data-pickup="pitak" data-i18n="pickupPitak"></button>
+          <!-- Payment Method: Cash / Card (Exact Sarix Go App feature) -->
+          <div id="paymentBlock">
+            <div class="block-head">
+              <span class="block-label">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                <span data-i18n="paymentMethodLabel"></span>
+              </span>
             </div>
-            <div class="option-grid">
-              <button type="button" class="opt-btn" id="optFrontSeat"><span data-i18n="optFrontSeat"></span><span id="optFrontSeatMark"></span></button>
-              <button type="button" class="opt-btn" id="optFemale"><span data-i18n="optFemale"></span><span id="optFemaleMark"></span></button>
-              <button type="button" class="opt-btn" id="optRack"><span data-i18n="optRack"></span><span id="optRackMark"></span></button>
+            <div class="two-col-grid" id="paymentMethodGrid">
+              <button type="button" class="choice-btn active" data-paymethod="cash">
+                <span class="choice-btn-left">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/></svg>
+                  <span class="choice-btn-text" data-i18n="payCash"></span>
+                </span>
+                <span class="choice-check" id="payCashCheck">✓</span>
+              </button>
+              <button type="button" class="choice-btn" data-paymethod="card">
+                <span class="choice-btn-left">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                  <span class="choice-btn-text" data-i18n="payCard"></span>
+                </span>
+                <span class="choice-check" id="payCardCheck"></span>
+              </button>
             </div>
           </div>
 
-          <!-- Departure Time -->
-          <div class="mt-16">
-            <label class="field-label" data-i18n="departureLabel"></label>
-            <div class="preset-row" id="timePresets"></div>
+          <!-- Pickup Type & Preferences -->
+          <div id="optionsBlock">
+            <div class="block-head">
+              <span class="block-label">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span data-i18n="optionsLabel"></span>
+              </span>
+            </div>
+            <div class="two-col-grid" id="pickupSeg">
+              <button type="button" class="choice-btn active" data-pickup="door">
+                <span class="choice-btn-text" data-i18n="pickupDoor"></span>
+                <span class="choice-check" id="pickupDoorCheck">✓</span>
+              </button>
+              <button type="button" class="choice-btn" data-pickup="pitak">
+                <span class="choice-btn-text" data-i18n="pickupPitak"></span>
+                <span class="choice-check" id="pickupPitakCheck"></span>
+              </button>
+            </div>
+
+            <div class="two-col-grid mt-10">
+              <button type="button" class="choice-btn" id="optFrontSeat">
+                <span class="choice-btn-text" data-i18n="optFrontSeat"></span>
+                <span class="choice-check" id="optFrontSeatMark"></span>
+              </button>
+              <button type="button" class="choice-btn" id="optFemale">
+                <span class="choice-btn-text" data-i18n="optFemale"></span>
+                <span class="choice-check" id="optFemaleMark"></span>
+              </button>
+              <button type="button" class="choice-btn" id="optRack">
+                <span class="choice-btn-text" data-i18n="optRack"></span>
+                <span class="choice-check" id="optRackMark"></span>
+              </button>
+              <button type="button" class="choice-btn" id="openExtrasBtn">
+                <span class="choice-btn-text" id="extrasBtnText"></span>
+                <span class="choice-check" aria-hidden="true">›</span>
+              </button>
+            </div>
           </div>
 
-          <!-- Address / Landmark -->
-          <div class="mt-16">
-            <label class="field-label" for="pickupAddress" data-i18n="addressLabel"></label>
-            <input class="input" id="pickupAddress" type="text" maxlength="200">
+          <!-- Bonus Wallet Redemption Toggle (shown when user has bonus > 0) -->
+          <div id="bonusToggleRow" class="bonus-row hidden">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:13.5px;font-weight:700;color:var(--text);" data-i18n="useBonusTitle"></div>
+              <div style="font-size:12px;color:var(--text-muted);" id="useBonusHint"></div>
+            </div>
+            <button type="button" class="switch-btn" id="useBonusSwitch" role="switch" aria-checked="false" aria-label="Use bonus"></button>
           </div>
 
-          <!-- Parcel recipient details (parcel only) -->
-          <div id="parcelBlock" class="hidden mt-16">
+          <!-- Parcel Details (Parcel mode only) -->
+          <div id="parcelBlock" class="hidden mt-12">
             <label class="field-label" for="parcelRecipient" data-i18n="parcelRecipientLabel"></label>
             <input class="input" id="parcelRecipient" type="text" maxlength="100">
-            <label class="field-label mt-12" for="parcelPhone" data-i18n="parcelPhoneLabel"></label>
+
+            <label class="field-label mt-10" for="parcelPhone" data-i18n="parcelPhoneLabel"></label>
             <input class="input mono" id="parcelPhone" type="tel" maxlength="24" placeholder="+998 90 123 45 67">
+
+            <div class="block-head" style="margin-top:12px;">
+              <span class="block-label" data-i18n="parcelPayerLabel"></span>
+            </div>
+            <div class="two-col-grid" id="parcelPayerGrid">
+              <button type="button" class="choice-btn active" data-payer="sender">
+                <span class="choice-btn-text" data-i18n="payerSender"></span>
+                <span class="choice-check" id="payerSenderCheck">✓</span>
+              </button>
+              <button type="button" class="choice-btn" data-payer="recipient">
+                <span class="choice-btn-text" data-i18n="payerRecipient"></span>
+                <span class="choice-check" id="payerRecipientCheck"></span>
+              </button>
+            </div>
+
+            <label class="field-label mt-10" for="parcelNote" data-i18n="parcelNoteLabel"></label>
+            <input class="input" id="parcelNote" type="text" maxlength="240">
           </div>
 
-          <!-- Phone capture (shown only if passenger has no phone yet) -->
-          <div id="phoneCaptureBlock" class="hidden mt-16">
+          <!-- Phone Capture (Only when passenger has no saved phone yet) -->
+          <div id="phoneCaptureBlock" class="hidden mt-12">
             <label class="field-label" for="userPhoneInput" data-i18n="phoneRequiredLabel"></label>
             <input class="input mono" id="userPhoneInput" type="tel" maxlength="24" placeholder="+998 90 123 45 67">
           </div>
 
-          <!-- Note -->
-          <div class="mt-16">
-            <label class="field-label" for="orderNote" data-i18n="noteLabel"></label>
-            <input class="input" id="orderNote" type="text" maxlength="220">
+          <!-- Sarix Go Order Summary Box + Primary CTA -->
+          <div class="summary-box">
+            <div class="summary-top">
+              <span class="summary-kicker" data-i18n="orderSummaryTitle"></span>
+              <span class="fare-amount" id="fareDisplay">—</span>
+            </div>
+            <div class="summary-route" id="summaryRouteLine">Termiz → Sariosiyo</div>
+            <div class="summary-meta" id="summaryMetaLine"></div>
+            <div class="promo-feedback hidden" id="summaryPromoLine"></div>
+            <button type="button" class="btn-primary" id="submitOrderBtn"></button>
           </div>
-
-          <!-- Fare & Submit -->
-          <div class="fare-bar">
-            <span class="fare-label" data-i18n="fareLabel"></span>
-            <span class="fare-amount" id="fareDisplay">—</span>
-          </div>
-
-          <button type="button" class="btn-primary" id="submitOrderBtn"></button>
         </div>
 
-        <!-- Side column on desktop / below on mobile: Active Order Live Tracker -->
+        <!-- Side Column on Desktop / Below on Mobile -->
         <div>
           <div class="card" id="activeOrderCard">
             <div class="row-head">
@@ -1012,6 +1820,58 @@
     </div>
   </nav>
 
+  <!-- Native-style City Picker Bottom Sheet -->
+  <div class="modal-backdrop" id="cityModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="row-head" style="margin-bottom:10px;">
+        <h3 class="section-title" style="font-size:17px;" id="cityModalTitle"></h3>
+        <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 12px;" id="closeCityModalBtn" data-i18n="close"></button>
+      </div>
+      <input class="input" id="citySearchInput" type="search">
+      <div class="city-list" id="cityPickerList"></div>
+    </div>
+  </div>
+
+  <!-- Sarix Go Extras Bottom Sheet (Address, Landmark, Note, Other Passenger, Promo Code) -->
+  <div class="modal-backdrop" id="extrasModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="row-head" style="margin-bottom:12px;">
+        <h3 class="section-title" style="font-size:17px;" data-i18n="extrasTitle"></h3>
+        <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 12px;" id="closeExtrasBtn" data-i18n="close"></button>
+      </div>
+
+      <label class="field-label" for="pickupAddress" data-i18n="addressLabel"></label>
+      <input class="input" id="pickupAddress" type="text" maxlength="200">
+
+      <label class="field-label mt-12" for="landmarkInput" data-i18n="landmarkLabel"></label>
+      <input class="input" id="landmarkInput" type="text" maxlength="160">
+
+      <label class="field-label mt-12" for="orderNote" data-i18n="noteLabel"></label>
+      <input class="input" id="orderNote" type="text" maxlength="220">
+
+      <div class="mt-12" style="padding-top:12px;border-top:1px solid var(--border);">
+        <div class="field-label" data-i18n="forSomeoneElseLabel"></div>
+        <div class="two-col-grid">
+          <input class="input" id="otherNameInput" type="text" maxlength="80">
+          <input class="input mono" id="otherPhoneInput" type="tel" maxlength="24" placeholder="+998...">
+        </div>
+      </div>
+
+      <div class="mt-12" style="padding-top:12px;border-top:1px solid var(--border);">
+        <label class="field-label" for="promoCodeInput" data-i18n="promoLabel"></label>
+        <div class="search-row" style="margin:0;">
+          <input class="input mono" id="promoCodeInput" type="text" maxlength="30" style="text-transform:uppercase;">
+          <button type="button" class="btn-secondary" id="applyPromoBtn" data-i18n="promoApplyBtn"></button>
+        </div>
+        <div id="promoStatusMsg" class="mt-10" style="font-size:12.5px;font-weight:700;"></div>
+      </div>
+
+      <button type="button" class="btn-primary mt-16" id="saveExtrasBtn" data-i18n="saveDone"></button>
+    </div>
+  </div>
+
   <!-- Receipt Viewer Lightbox Modal -->
   <div class="modal-backdrop" id="receiptModal" role="dialog" aria-modal="true">
     <div class="modal-sheet">
@@ -1061,42 +1921,68 @@
           navBook: 'Buyurtma',
           navOrders: 'Tarix',
           navAdmin: 'Admin',
-          bookTitle: 'Taksi buyurtma qilish',
-          bookSub: 'Yo‘nalishni tanlang va 1 bosishda mashina chaqiring',
+          greetingHello: 'Salom,',
+          greetingSub: 'Qayerga boramiz? 1 bosishda mashina chaqiring',
+          recentRoutesTitle: 'So‘nggi yo‘nalishlaringiz',
+          repeatRouteHint: '1 bosishda tanlash',
           svcTaxi: 'Taksi',
           svcFullCar: 'Bo‘sh mashina',
           svcParcel: 'Pochta',
           fromLabel: 'Qayerdan',
           toLabel: 'Qayerga',
+          addAddressHint: 'Aniq manzil kiritish uchun «Qo‘shimcha»ga kiring',
+          citySearchPh: 'Shaharni qidirish...',
+          perPersonShort: '1 kishi',
           radarTitle: 'Jonli Pitak Radari',
-          radarDrivers: 'Onlayn haydovchi',
-          radarFilling: 'To‘layotgan mashina',
-          radarSeats: 'Bo‘sh o‘rin',
-          radarFrontOpen: 'Old o‘rin bo‘sh',
-          radarWaiting: 'Kutayotgan',
+          radarDriversShort: 'Onlayn',
+          radarFillingShort: 'To‘layotgan',
+          radarSeatsShort: 'Bo‘sh o‘rin',
+          radarFrontOpen: 'Old o‘rindiq bo‘sh mashina mavjud',
           seatsLabel: 'Yo‘lovchilar soni',
-          optionsLabel: 'Qulayliklar va olish joyi',
-          pickupDoor: 'Manzildan olish',
-          pickupPitak: 'Pitakdan chiqish',
+          paymentMethodLabel: 'To‘lov usuli',
+          payCash: 'Naqd pul',
+          payCard: 'Karta orqali',
+          optionsLabel: 'Olish joyi va qulayliklar',
+          pickupDoor: 'Manzildan',
+          pickupPitak: 'Pitakdan',
           optFrontSeat: 'Old o‘rindiq',
           optFemale: 'Salonda ayol bor',
           optRack: 'Yukxona (bagaj)',
+          extrasBtn: 'Qo‘shimcha',
+          extrasTitle: 'Qo‘shimcha sozlamalar',
+          landmarkLabel: 'Mo‘ljal (ixtiyoriy)',
+          landmarkPh: 'Masalan: Markaziy masjid ro‘parasi',
+          forSomeoneElseLabel: 'Boshqa odam uchun buyurtma',
+          otherNamePh: 'Yo‘lovchi ismi',
+          promoLabel: 'Promokod',
+          promoPh: 'Masalan: SARIX10',
+          promoApplyBtn: 'Tekshirish',
+          promoApplied: 'Promokod faol',
+          saveDone: 'Saqlash',
+          useBonusTitle: 'Bonusdan foydalanish',
+          useBonusHintPrefix: 'Hisobingizda:',
           departureLabel: 'Jo‘nash vaqti',
           timeNow: 'Hozir',
           time30m: '30 daqiqada',
-          time1h: '1 soatdan keyin',
-          timeEvening: 'Bugun kechqurun',
-          timeTomorrow: 'Ertaga ertalab',
-          addressLabel: 'Aniq manzil yoki mo‘ljal',
+          time1h: '1 soatda',
+          timeEvening: 'Kechqurun',
+          timeTomorrow: 'Ertaga',
+          addressLabel: 'Aniq manzil',
           addressPh: 'Masalan: 3-mikrorayon, bozor yonidan',
           parcelRecipientLabel: 'Qabul qiluvchi ismi',
           parcelRecipientPh: 'Ism-familiya',
           parcelPhoneLabel: 'Qabul qiluvchi telefoni',
+          parcelPayerLabel: 'Yo‘l haqini kim to‘laydi?',
+          payerSender: 'Yuboruvchi',
+          payerRecipient: 'Qabul qiluvchi',
+          parcelNoteLabel: 'Pochta tavsifi (ixtiyoriy)',
+          parcelNotePh: 'Masalan: hujjatlar yoki kichik quti',
           phoneRequiredLabel: 'Telefon raqamingiz (haydovchi bog‘lanishi uchun)',
-          noteLabel: 'Izoh (ixtiyoriy)',
+          noteLabel: 'Haydovchiga izoh',
           notePh: 'Masalan: 2 ta chamadon bor',
-          fareLabel: 'Taxminiy narx',
+          orderSummaryTitle: 'Buyurtma tafsilotlari',
           negotiable: 'Kelishiladi',
+          routeUnavailable: 'Yo‘nalish mavjud emas',
           currency: 'so‘m',
           submitOrder: 'Buyurtma berish',
           submitting: 'Yuborilmoqda...',
@@ -1192,42 +2078,68 @@
           navBook: 'Буюртма',
           navOrders: 'Тарих',
           navAdmin: 'Админ',
-          bookTitle: 'Такси буюртма қилиш',
-          bookSub: 'Йўналишни танланг ва 1 босишда машина чақиринг',
+          greetingHello: 'Салом,',
+          greetingSub: 'Қаерга борамиз? 1 босишда машина чақиринг',
+          recentRoutesTitle: 'Сўнгги йўналишларингиз',
+          repeatRouteHint: '1 босишда танлаш',
           svcTaxi: 'Такси',
           svcFullCar: 'Бўш машина',
           svcParcel: 'Почта',
           fromLabel: 'Қаердан',
           toLabel: 'Қаерга',
+          addAddressHint: 'Аниқ манзил учун «Қўшимча» бўлимига киринг',
+          citySearchPh: 'Шаҳарни қидириш...',
+          perPersonShort: '1 киши',
           radarTitle: 'Жонли Питак Радари',
-          radarDrivers: 'Онлайн ҳайдовчи',
-          radarFilling: 'Тўлаётган машина',
-          radarSeats: 'Бўш ўрин',
-          radarFrontOpen: 'Олд ўрин бўш',
-          radarWaiting: 'Кутаётган',
+          radarDriversShort: 'Онлайн',
+          radarFillingShort: 'Тўлаётган',
+          radarSeatsShort: 'Бўш ўрин',
+          radarFrontOpen: 'Олд ўриндиқ бўш машина мавжуд',
           seatsLabel: 'Йўловчилар сони',
-          optionsLabel: 'Қулайликлар ва олиш жойи',
-          pickupDoor: 'Манзилдан олиш',
-          pickupPitak: 'Питакдан чиқиш',
+          paymentMethodLabel: 'Тўлов усули',
+          payCash: 'Нақд пул',
+          payCard: 'Карта орқали',
+          optionsLabel: 'Олиш жойи ва қулайликлар',
+          pickupDoor: 'Манзилдан',
+          pickupPitak: 'Питакдан',
           optFrontSeat: 'Олд ўриндиқ',
           optFemale: 'Салонда аёл бор',
           optRack: 'Юкхона (багаж)',
+          extrasBtn: 'Қўшимча',
+          extrasTitle: 'Қўшимча созламалар',
+          landmarkLabel: 'Мўлжал (ихтиёрий)',
+          landmarkPh: 'Масалан: Марказий масжид рўпараси',
+          forSomeoneElseLabel: 'Бошқа одам учун буюртма',
+          otherNamePh: 'Йўловчи исми',
+          promoLabel: 'Промокод',
+          promoPh: 'Масалан: SARIX10',
+          promoApplyBtn: 'Текшириш',
+          promoApplied: 'Промокод фаол',
+          saveDone: 'Сақлаш',
+          useBonusTitle: 'Бонусдан фойдаланиш',
+          useBonusHintPrefix: 'Ҳисобингизда:',
           departureLabel: 'Жўнаш вақти',
           timeNow: 'Ҳозир',
           time30m: '30 дақиқада',
-          time1h: '1 соатдан кейин',
-          timeEvening: 'Бугун кечқурун',
-          timeTomorrow: 'Эртага эрталаб',
-          addressLabel: 'Аниқ манзил ёки мўлжал',
+          time1h: '1 соатда',
+          timeEvening: 'Кечқурун',
+          timeTomorrow: 'Эртага',
+          addressLabel: 'Аниқ манзил',
           addressPh: 'Масалан: 3-микрорайон, бозор ёнидан',
           parcelRecipientLabel: 'Қабул қилувчи исми',
           parcelRecipientPh: 'Исм-фамилия',
           parcelPhoneLabel: 'Қабул қилувчи телефони',
+          parcelPayerLabel: 'Йўл ҳақини ким тўлайди?',
+          payerSender: 'Юборувчи',
+          payerRecipient: 'Қабул қилувчи',
+          parcelNoteLabel: 'Почта тавсифи (ихтиёрий)',
+          parcelNotePh: 'Масалан: ҳужжатлар ёки кичик қути',
           phoneRequiredLabel: 'Телефон рақамингиз (ҳайдовчи боғланиши учун)',
-          noteLabel: 'Изоҳ (ихтиёрий)',
+          noteLabel: 'Ҳайдовчига изоҳ',
           notePh: 'Масалан: 2 та чамадон бор',
-          fareLabel: 'Тахминий нарх',
+          orderSummaryTitle: 'Буюртма тафсилотлари',
           negotiable: 'Келишилади',
+          routeUnavailable: 'Йўналиш мавжуд эмас',
           currency: 'сўм',
           submitOrder: 'Буюртма бериш',
           submitting: 'Юборилмоқда...',
@@ -1323,42 +2235,68 @@
           navBook: 'Заказать',
           navOrders: 'Поездки',
           navAdmin: 'Админ',
-          bookTitle: 'Заказ такси',
-          bookSub: 'Выберите маршрут и закажите машину в одно нажатие',
+          greetingHello: 'Привет,',
+          greetingSub: 'Куда поедем? Закажите машину в одно касание',
+          recentRoutesTitle: 'Недавние маршруты',
+          repeatRouteHint: 'Повторить в 1 нажатие',
           svcTaxi: 'Такси',
           svcFullCar: 'Вся машина',
           svcParcel: 'Посылка',
           fromLabel: 'Откуда',
           toLabel: 'Куда',
+          addAddressHint: 'Укажите точный адрес в разделе «Ещё»',
+          citySearchPh: 'Поиск города...',
+          perPersonShort: '1 место',
           radarTitle: 'Живой радар стоянки',
-          radarDrivers: 'Водителей онлайн',
-          radarFilling: 'Машин в наборе',
-          radarSeats: 'Свободных мест',
-          radarFrontOpen: 'Переднее свободно',
-          radarWaiting: 'В ожидании',
-          seatsLabel: 'Количество пассажиров',
+          radarDriversShort: 'Онлайн',
+          radarFillingShort: 'В наборе',
+          radarSeatsShort: 'Мест',
+          radarFrontOpen: 'Есть машина со свободным передним местом',
+          seatsLabel: 'Пассажиры',
+          paymentMethodLabel: 'Способ оплаты',
+          payCash: 'Наличные',
+          payCard: 'Картой',
           optionsLabel: 'Подача и пожелания',
           pickupDoor: 'От адреса',
           pickupPitak: 'Со стоянки',
           optFrontSeat: 'Переднее место',
-          optFemale: 'В салоне женщина',
+          optFemale: 'Женщина в салоне',
           optRack: 'Багажник',
+          extrasBtn: 'Ещё',
+          extrasTitle: 'Дополнительные детали',
+          landmarkLabel: 'Ориентир (необязательно)',
+          landmarkPh: 'Например: напротив центрального базара',
+          forSomeoneElseLabel: 'Заказ для другого человека',
+          otherNamePh: 'Имя пассажира',
+          promoLabel: 'Промокод',
+          promoPh: 'Например: SARIX10',
+          promoApplyBtn: 'Применить',
+          promoApplied: 'Промокод активен',
+          saveDone: 'Готово',
+          useBonusTitle: 'Списать бонусы',
+          useBonusHintPrefix: 'На балансе:',
           departureLabel: 'Время выезда',
           timeNow: 'Сейчас',
           time30m: 'Через 30 мин',
           time1h: 'Через 1 час',
-          timeEvening: 'Сегодня вечером',
-          timeTomorrow: 'Завтра утром',
-          addressLabel: 'Точный адрес или ориентир',
+          timeEvening: 'Вечером',
+          timeTomorrow: 'Завтра',
+          addressLabel: 'Точный адрес',
           addressPh: 'Например: 3-й микрорайон, у базара',
           parcelRecipientLabel: 'Имя получателя',
           parcelRecipientPh: 'Имя и фамилия',
           parcelPhoneLabel: 'Телефон получателя',
+          parcelPayerLabel: 'Кто оплачивает доставку?',
+          payerSender: 'Отправитель',
+          payerRecipient: 'Получатель',
+          parcelNoteLabel: 'Описание посылки (необязательно)',
+          parcelNotePh: 'Например: документы или небольшая коробка',
           phoneRequiredLabel: 'Ваш номер телефона (для связи с водителем)',
-          noteLabel: 'Комментарий (необязательно)',
+          noteLabel: 'Комментарий водителю',
           notePh: 'Например: 2 чемодана',
-          fareLabel: 'Стоимость',
+          orderSummaryTitle: 'Детали заказа',
           negotiable: 'Договорная',
+          routeUnavailable: 'Маршрут недоступен',
           currency: 'сум',
           submitOrder: 'Заказать поездку',
           submitting: 'Отправка...',
@@ -1454,42 +2392,68 @@
           navBook: 'Ride',
           navOrders: 'Trips',
           navAdmin: 'Admin',
-          bookTitle: 'Book a ride',
-          bookSub: 'Pick your corridor and request a car in one tap',
+          greetingHello: 'Hi,',
+          greetingSub: 'Where to? Book an intercity car in one tap',
+          recentRoutesTitle: 'Recent routes',
+          repeatRouteHint: 'Tap to repeat',
           svcTaxi: 'Taxi',
           svcFullCar: 'Full Car',
           svcParcel: 'Parcel',
           fromLabel: 'From',
           toLabel: 'To',
+          addAddressHint: 'Add exact address in Extras',
+          citySearchPh: 'Search city...',
+          perPersonShort: 'per seat',
           radarTitle: 'Live Stand Radar',
-          radarDrivers: 'Drivers online',
-          radarFilling: 'Cars filling',
-          radarSeats: 'Free seats',
-          radarFrontOpen: 'Front seat open',
-          radarWaiting: 'Waiting',
+          radarDriversShort: 'Online',
+          radarFillingShort: 'Filling',
+          radarSeatsShort: 'Free seats',
+          radarFrontOpen: 'Car with open front seat available',
           seatsLabel: 'Passengers',
+          paymentMethodLabel: 'Payment method',
+          payCash: 'Cash',
+          payCard: 'Card',
           optionsLabel: 'Pickup & preferences',
           pickupDoor: 'Door pickup',
           pickupPitak: 'From stand',
           optFrontSeat: 'Front seat',
           optFemale: 'Female in car',
           optRack: 'Roof rack',
+          extrasBtn: 'Extras',
+          extrasTitle: 'Trip extras',
+          landmarkLabel: 'Landmark (optional)',
+          landmarkPh: 'e.g. Across from central bazaar',
+          forSomeoneElseLabel: 'Booking for someone else',
+          otherNamePh: 'Passenger name',
+          promoLabel: 'Promo code',
+          promoPh: 'e.g. SARIX10',
+          promoApplyBtn: 'Apply',
+          promoApplied: 'Promo active',
+          saveDone: 'Done',
+          useBonusTitle: 'Use bonus balance',
+          useBonusHintPrefix: 'Available:',
           departureLabel: 'Departure time',
           timeNow: 'Now',
           time30m: 'In 30 min',
           time1h: 'In 1 hour',
           timeEvening: 'Tonight',
-          timeTomorrow: 'Tomorrow morning',
-          addressLabel: 'Exact address or landmark',
+          timeTomorrow: 'Tomorrow',
+          addressLabel: 'Exact address',
           addressPh: 'e.g. District 3, near central bazaar',
           parcelRecipientLabel: 'Recipient name',
           parcelRecipientPh: 'Full name',
           parcelPhoneLabel: 'Recipient phone',
+          parcelPayerLabel: 'Who pays for delivery?',
+          payerSender: 'Sender',
+          payerRecipient: 'Recipient',
+          parcelNoteLabel: 'Parcel description (optional)',
+          parcelNotePh: 'e.g. Documents or small box',
           phoneRequiredLabel: 'Your phone number (for driver contact)',
-          noteLabel: 'Note (optional)',
+          noteLabel: 'Note to driver',
           notePh: 'e.g. 2 suitcases',
-          fareLabel: 'Estimated fare',
+          orderSummaryTitle: 'Order summary',
           negotiable: 'Negotiable',
+          routeUnavailable: 'Route unavailable',
           currency: 'UZS',
           submitOrder: 'Request ride',
           submitting: 'Sending...',
@@ -1593,16 +2557,28 @@
         adminSubTab: 'overview',
         cities: [],
         routes: [],
+        cityPickerTarget: 'from',
+        submittingOrder: false,
         booking: {
           service_type: 'taxi',
           from_city: 'Termiz',
           to_city: 'Sariosiyo',
           person_count: 1,
           pickup_type: 'door',
+          payment_method: 'cash',
           front_seat: false,
           female_only: false,
           has_roof_rack: false,
           departure_time: 'Hozir',
+          use_bonus: false,
+          parcel_payer: 'sender',
+          from_address: '',
+          landmark: '',
+          note: '',
+          other_name: '',
+          other_phone: '',
+          promo_code: '',
+          promo_info: null,
         },
         myOrders: [],
         admPayStatus: 'pending',
@@ -1616,6 +2592,14 @@
         receiptBlobUrl: null,
         pollTimer: null,
       };
+
+      const TIME_PRESETS = [
+        { val: 'Hozir', key: 'timeNow' },
+        { val: '30 daqiqada', key: 'time30m' },
+        { val: '1 soatdan keyin', key: 'time1h' },
+        { val: 'Bugun kechqurun', key: 'timeEvening' },
+        { val: 'Ertaga ertalab', key: 'timeTomorrow' },
+      ];
 
       function t(key) {
         return (I18N[state.lang] && I18N[state.lang][key]) || I18N.uz[key] || key;
@@ -1671,14 +2655,25 @@
         document.documentElement.classList.toggle('dark', isDark);
         const btn = document.getElementById('themeBtn');
         btn.innerHTML = isDark
-          ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>'
-          : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+          ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>'
+          : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
         try {
           if (tg && tg.setHeaderColor) {
-            tg.setHeaderColor(isDark ? '#111827' : '#FFFFFF');
-            tg.setBackgroundColor(isDark ? '#090E1A' : '#F4F6F9');
+            tg.setHeaderColor(isDark ? '#111927' : '#FFFFFF');
+            tg.setBackgroundColor(isDark ? '#080E18' : '#F3F7F6');
           }
         } catch {}
+      }
+
+      function getExtrasCount() {
+        const b = state.booking;
+        return [
+          b.from_address.trim(),
+          b.landmark.trim(),
+          b.note.trim(),
+          b.other_name.trim() || b.other_phone.trim(),
+          b.promo_code.trim(),
+        ].filter(Boolean).length;
       }
 
       function applyTranslations() {
@@ -1693,34 +2688,46 @@
         document.getElementById('otTitle').textContent = t('outsideTitle');
         document.getElementById('otSub').textContent = t('outsideSub');
         document.getElementById('otLink').textContent = t('openInTelegram');
+
+        document.getElementById('citySearchInput').placeholder = t('citySearchPh');
         document.getElementById('pickupAddress').placeholder = t('addressPh');
-        document.getElementById('parcelRecipient').placeholder = t('parcelRecipientPh');
+        document.getElementById('landmarkInput').placeholder = t('landmarkPh');
         document.getElementById('orderNote').placeholder = t('notePh');
-        document.getElementById('submitOrderBtn').textContent = t('submitOrder');
+        document.getElementById('otherNameInput').placeholder = t('otherNamePh');
+        document.getElementById('promoCodeInput').placeholder = t('promoPh');
+        document.getElementById('parcelRecipient').placeholder = t('parcelRecipientPh');
+        document.getElementById('parcelNote').placeholder = t('parcelNotePh');
+
         document.getElementById('adminLiveSub').textContent = t('adminLive');
         document.getElementById('admPaySearch').placeholder = t('searchPayPh');
         document.getElementById('admDriverSearch').placeholder = t('searchDrvPh');
         document.getElementById('admOrderSearch').placeholder = t('searchOrdPh');
 
+        renderGreeting();
         renderTimePresets();
-        updateFare();
+        syncBookingUI();
         renderPassengerProfile();
         renderMyOrders();
       }
 
+      function renderGreeting() {
+        const titleEl = document.getElementById('greetingTitle');
+        const subEl = document.getElementById('greetingSub');
+        const name = state.user && state.user.first_name ? state.user.first_name : '';
+        if (name) {
+          titleEl.innerHTML = `${esc(t('greetingHello'))} <span class="greeting-accent">${esc(name)}</span>`;
+        } else {
+          titleEl.textContent = 'Sarix Go';
+        }
+        subEl.textContent = t('greetingSub');
+      }
+
       function renderTimePresets() {
-        const presets = [
-          { val: 'Hozir', key: 'timeNow' },
-          { val: '30 daqiqada', key: 'time30m' },
-          { val: '1 soatdan keyin', key: 'time1h' },
-          { val: 'Bugun kechqurun', key: 'timeEvening' },
-          { val: 'Ertaga ertalab', key: 'timeTomorrow' },
-        ];
         const wrap = document.getElementById('timePresets');
-        wrap.innerHTML = presets
+        wrap.innerHTML = TIME_PRESETS
           .map(
             (p) =>
-              `<button type="button" class="preset-btn ${state.booking.departure_time === p.val ? 'active' : ''}" data-time="${esc(p.val)}">${esc(t(p.key))}</button>`
+              `<button type="button" class="time-btn ${state.booking.departure_time === p.val ? 'active' : ''}" data-time="${esc(p.val)}">${esc(t(p.key))}</button>`
           )
           .join('');
       }
@@ -1770,7 +2777,163 @@
         else if (state.adminSubTab === 'orders') loadAdminOrders();
       }
 
-      // ================= PASSENGER BOOKING =================
+      // ================= PASSENGER BOOKING (Sarix Go Mobile App Parity) =================
+
+      function findRoute(from, to) {
+        return state.routes.find((r) => r.from_city === from && r.to_city === to) || null;
+      }
+
+      function syncBookingUI() {
+        const b = state.booking;
+        const isParcel = b.service_type === 'parcel';
+        const isFullCar = b.service_type === 'full_car';
+
+        // Service cards
+        document.querySelectorAll('#serviceSeg .svc-card').forEach((el) => {
+          el.classList.toggle('active', el.getAttribute('data-service') === b.service_type);
+        });
+
+        // Route card displays
+        document.getElementById('fromCityDisplay').textContent = b.from_city || '—';
+        document.getElementById('toCityDisplay').textContent = b.to_city || '—';
+        const addrBits = [b.from_address.trim(), b.landmark.trim()].filter(Boolean).join(' · ');
+        document.getElementById('fromAddrPreview').textContent = addrBits || t('addAddressHint');
+
+        const route = findRoute(b.from_city, b.to_city);
+        const hintEl = document.getElementById('toPriceHint');
+        if (route && !isParcel) {
+          hintEl.textContent = `${fmtMoney(route.price_per_person)} ${t('currency')} / ${t('perPersonShort')}`;
+        } else {
+          hintEl.textContent = '';
+        }
+
+        // Visibility blocks
+        document.getElementById('seatsBlock').classList.toggle('hidden', isParcel);
+        document.getElementById('paymentBlock').classList.toggle('hidden', isParcel);
+        document.getElementById('optionsBlock').classList.toggle('hidden', isParcel);
+        document.getElementById('parcelBlock').classList.toggle('hidden', !isParcel);
+
+        // Quick full car button & seats
+        const qfc = document.getElementById('quickFullCarBtn');
+        qfc.classList.toggle('active', isFullCar);
+        document.querySelectorAll('#seatsRow .seat-btn').forEach((btn) => {
+          const n = Number(btn.getAttribute('data-seats'));
+          btn.classList.toggle('active', !isFullCar && b.person_count === n);
+        });
+
+        // Payment method
+        document.querySelectorAll('#paymentMethodGrid .choice-btn').forEach((btn) => {
+          const active = btn.getAttribute('data-paymethod') === b.payment_method;
+          btn.classList.toggle('active', active);
+        });
+        document.getElementById('payCashCheck').textContent = b.payment_method === 'cash' ? '✓' : '';
+        document.getElementById('payCardCheck').textContent = b.payment_method === 'card' ? '✓' : '';
+
+        // Pickup type
+        document.querySelectorAll('#pickupSeg .choice-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-pickup') === b.pickup_type);
+        });
+        document.getElementById('pickupDoorCheck').textContent = b.pickup_type === 'door' ? '✓' : '';
+        document.getElementById('pickupPitakCheck').textContent = b.pickup_type === 'pitak' ? '✓' : '';
+
+        // Parcel payer
+        document.querySelectorAll('#parcelPayerGrid .choice-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-payer') === b.parcel_payer);
+        });
+        document.getElementById('payerSenderCheck').textContent = b.parcel_payer === 'sender' ? '✓' : '';
+        document.getElementById('payerRecipientCheck').textContent = b.parcel_payer === 'recipient' ? '✓' : '';
+
+        // Comfort toggles & Extras counter
+        document.getElementById('optFrontSeat').classList.toggle('active', b.front_seat);
+        document.getElementById('optFrontSeatMark').textContent = b.front_seat ? '✓' : '';
+        document.getElementById('optFemale').classList.toggle('active', b.female_only);
+        document.getElementById('optFemaleMark').textContent = b.female_only ? '✓' : '';
+        document.getElementById('optRack').classList.toggle('active', b.has_roof_rack);
+        document.getElementById('optRackMark').textContent = b.has_roof_rack ? '✓' : '';
+
+        const extCnt = getExtrasCount();
+        document.getElementById('openExtrasBtn').classList.toggle('active', extCnt > 0);
+        document.getElementById('extrasBtnText').textContent =
+          extCnt > 0 ? `${t('extrasBtn')} (${extCnt})` : t('extrasBtn');
+
+        // Bonus toggle visibility
+        const bonusBal = state.user ? Number(state.user.bonus_balance || 0) : 0;
+        const showBonus = !isParcel && bonusBal > 0;
+        const bonusRow = document.getElementById('bonusToggleRow');
+        bonusRow.classList.toggle('hidden', !showBonus);
+        bonusRow.classList.toggle('active', showBonus && b.use_bonus);
+        if (showBonus) {
+          document.getElementById('useBonusHint').textContent = `${t('useBonusHintPrefix')} ${fmtMoney(bonusBal)} ${t('currency')}`;
+          const sw = document.getElementById('useBonusSwitch');
+          sw.classList.toggle('on', b.use_bonus);
+          sw.setAttribute('aria-checked', b.use_bonus ? 'true' : 'false');
+        }
+
+        // Order Summary & Price
+        updateSummaryAndFare();
+      }
+
+      function updateSummaryAndFare() {
+        const b = state.booking;
+        const fareEl = document.getElementById('fareDisplay');
+        const routeLine = document.getElementById('summaryRouteLine');
+        const metaLine = document.getElementById('summaryMetaLine');
+        const promoLine = document.getElementById('summaryPromoLine');
+        const btn = document.getElementById('submitOrderBtn');
+
+        routeLine.textContent = `${b.from_city} → ${b.to_city}`;
+
+        const timeObj = TIME_PRESETS.find((p) => p.val === b.departure_time);
+        const timeTxt = timeObj ? t(timeObj.key) : b.departure_time;
+        const parts = [timeTxt];
+
+        let priceText = '—';
+        let routeMissing = false;
+
+        if (b.service_type === 'parcel') {
+          parts.push(t('svcParcel'));
+          parts.push(b.parcel_payer === 'recipient' ? t('payerRecipient') : t('payerSender'));
+          priceText = t('negotiable');
+        } else {
+          parts.push(b.service_type === 'full_car' ? t('svcFullCar') : `${b.person_count} ${t('personUnit')}`);
+          parts.push(b.payment_method === 'card' ? t('payCard') : t('payCash'));
+          parts.push(b.pickup_type === 'pitak' ? t('pickupPitak') : t('pickupDoor'));
+          const route = findRoute(b.from_city, b.to_city);
+          if (!route) {
+            routeMissing = true;
+            priceText = t('routeUnavailable');
+          } else {
+            const rawPrice =
+              b.service_type === 'full_car'
+                ? Number(route.full_car_price || route.price_per_person * 4)
+                : Number(route.price_per_person || 0) * Number(b.person_count || 1);
+            priceText = `${fmtMoney(rawPrice)} ${t('currency')}`;
+          }
+        }
+
+        fareEl.textContent = priceText;
+        metaLine.innerHTML = parts.map((p) => `<span>${esc(p)}</span>`).join('<span class="meta-sep">·</span>');
+
+        if (b.promo_info && b.promo_code) {
+          const disc = b.promo_info.discount_percent
+            ? `-${b.promo_info.discount_percent}%`
+            : b.promo_info.discount_amount
+              ? `-${fmtMoney(b.promo_info.discount_amount)} ${t('currency')}`
+              : '';
+          promoLine.textContent = `${t('promoApplied')}: ${b.promo_code} ${disc}`.trim();
+          promoLine.classList.remove('hidden');
+        } else {
+          promoLine.classList.add('hidden');
+        }
+
+        if (!state.submittingOrder) {
+          btn.disabled = routeMissing && b.service_type !== 'parcel';
+          btn.textContent =
+            b.service_type === 'parcel' || routeMissing
+              ? t('submitOrder')
+              : `${t('submitOrder')} · ${priceText}`;
+        }
+      }
 
       async function loadRoutesAndCities() {
         try {
@@ -1783,65 +2946,172 @@
         } catch {
           state.cities = ['Termiz', 'Sariosiyo', 'Denov', 'Uzun', "Sharg'un", "Sho'rchi", "Qumqo'rg'on", "Jarqo'rg'on"];
         }
-        const fromSel = document.getElementById('fromCity');
-        const toSel = document.getElementById('toCity');
-        const opts = state.cities.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-        fromSel.innerHTML = opts;
-        toSel.innerHTML = opts;
         if (state.cities.includes('Termiz')) state.booking.from_city = 'Termiz';
         else if (state.cities[0]) state.booking.from_city = state.cities[0];
         if (state.cities.includes('Sariosiyo')) state.booking.to_city = 'Sariosiyo';
         else if (state.cities[1]) state.booking.to_city = state.cities[1];
-        fromSel.value = state.booking.from_city;
-        toSel.value = state.booking.to_city;
-        updateFare();
+        syncBookingUI();
         loadPitakRadar();
       }
 
-      function updateFare() {
-        const fareEl = document.getElementById('fareDisplay');
-        if (state.booking.service_type === 'parcel') {
-          fareEl.textContent = t('negotiable');
+      function openCityPicker(target) {
+        state.cityPickerTarget = target;
+        document.getElementById('cityModalTitle').textContent = target === 'from' ? t('fromLabel') : t('toLabel');
+        const searchEl = document.getElementById('citySearchInput');
+        searchEl.value = '';
+        renderCityPickerList('');
+        document.getElementById('cityModal').classList.add('open');
+      }
+
+      function renderCityPickerList(query) {
+        const q = (query || '').trim().toLowerCase();
+        const target = state.cityPickerTarget;
+        const currentVal = target === 'from' ? state.booking.from_city : state.booking.to_city;
+        const list = state.cities.filter((c) => !q || c.toLowerCase().includes(q));
+        const wrap = document.getElementById('cityPickerList');
+        if (!list.length) {
+          wrap.innerHTML = `<div class="empty-state">—</div>`;
           return;
         }
-        const route = state.routes.find(
-          (r) => r.from_city === state.booking.from_city && r.to_city === state.booking.to_city
-        );
-        if (!route) {
-          fareEl.textContent = '—';
+        wrap.innerHTML = list
+          .map((c) => {
+            const selected = c === currentVal;
+            let priceBadge = '';
+            if (target === 'to' && c !== state.booking.from_city) {
+              const r = findRoute(state.booking.from_city, c);
+              if (r) priceBadge = `${fmtMoney(r.price_per_person)} ${t('currency')}`;
+            } else if (target === 'from' && c !== state.booking.to_city) {
+              const r = findRoute(c, state.booking.to_city);
+              if (r) priceBadge = `${fmtMoney(r.price_per_person)} ${t('currency')}`;
+            }
+            return `
+              <button type="button" class="city-item ${selected ? 'selected' : ''}" data-pick-city="${esc(c)}">
+                <span class="city-item-name">${esc(c)}</span>
+                <span class="city-item-price">${selected ? '✓ ' : ''}${esc(priceBadge)}</span>
+              </button>
+            `;
+          })
+          .join('');
+      }
+
+      function selectCityFromPicker(city) {
+        if (state.cityPickerTarget === 'from') {
+          if (city === state.booking.to_city) {
+            state.booking.to_city = state.booking.from_city;
+          }
+          state.booking.from_city = city;
+        } else {
+          if (city === state.booking.from_city) {
+            state.booking.from_city = state.booking.to_city;
+          }
+          state.booking.to_city = city;
+        }
+        document.getElementById('cityModal').classList.remove('open');
+        haptic('light');
+        syncBookingUI();
+        loadPitakRadar();
+      }
+
+      function openExtrasModal() {
+        document.getElementById('pickupAddress').value = state.booking.from_address;
+        document.getElementById('landmarkInput').value = state.booking.landmark;
+        document.getElementById('orderNote').value = state.booking.note;
+        document.getElementById('otherNameInput').value = state.booking.other_name;
+        document.getElementById('otherPhoneInput').value = state.booking.other_phone;
+        document.getElementById('promoCodeInput').value = state.booking.promo_code;
+        const msgEl = document.getElementById('promoStatusMsg');
+        if (state.booking.promo_info && state.booking.promo_code) {
+          msgEl.style.color = 'var(--success)';
+          msgEl.textContent = `${t('promoApplied')}: ${state.booking.promo_code}`;
+        } else {
+          msgEl.textContent = '';
+        }
+        document.getElementById('extrasModal').classList.add('open');
+      }
+
+      function saveExtrasFromModal() {
+        state.booking.from_address = document.getElementById('pickupAddress').value.trim();
+        state.booking.landmark = document.getElementById('landmarkInput').value.trim();
+        state.booking.note = document.getElementById('orderNote').value.trim();
+        state.booking.other_name = document.getElementById('otherNameInput').value.trim();
+        state.booking.other_phone = document.getElementById('otherPhoneInput').value.trim();
+        const code = document.getElementById('promoCodeInput').value.trim().toUpperCase();
+        if (code !== state.booking.promo_code) {
+          state.booking.promo_code = code;
+          if (!code) state.booking.promo_info = null;
+        }
+        document.getElementById('extrasModal').classList.remove('open');
+        haptic('light');
+        syncBookingUI();
+      }
+
+      async function validatePromoInModal() {
+        const code = document.getElementById('promoCodeInput').value.trim().toUpperCase();
+        const msgEl = document.getElementById('promoStatusMsg');
+        if (!code) {
+          state.booking.promo_code = '';
+          state.booking.promo_info = null;
+          msgEl.textContent = '';
+          syncBookingUI();
           return;
         }
-        const price =
-          state.booking.service_type === 'full_car'
-            ? Number(route.full_car_price || route.price_per_person * 4)
-            : Number(route.price_per_person || 0) * Number(state.booking.person_count || 1);
-        fareEl.textContent = `${fmtMoney(price)} ${t('currency')}`;
+        const btn = document.getElementById('applyPromoBtn');
+        btn.disabled = true;
+        try {
+          const res = await apiFetch('/api/promo/validate', {
+            method: 'POST',
+            body: JSON.stringify({ code }),
+          });
+          state.booking.promo_code = res.code || code;
+          state.booking.promo_info = res;
+          msgEl.style.color = 'var(--success)';
+          const disc = res.discount_percent
+            ? `-${res.discount_percent}%`
+            : res.discount_amount
+              ? `-${fmtMoney(res.discount_amount)} ${t('currency')}`
+              : '';
+          msgEl.textContent = `${t('promoApplied')}: ${state.booking.promo_code} ${disc}`.trim();
+          haptic('success');
+          syncBookingUI();
+        } catch (err) {
+          state.booking.promo_info = null;
+          msgEl.style.color = 'var(--danger)';
+          msgEl.textContent = err.message || t('errGeneric');
+          haptic('error');
+        } finally {
+          btn.disabled = false;
+        }
       }
 
       async function loadPitakRadar() {
         const from = state.booking.from_city;
         const to = state.booking.to_city;
         document.getElementById('radarRouteLabel').textContent = `${from} → ${to}`;
-        const box = document.getElementById('radarMetrics');
+        const dEl = document.getElementById('radarDriversVal');
+        const fEl = document.getElementById('radarFillingVal');
+        const sEl = document.getElementById('radarSeatsVal');
+        const frontEl = document.getElementById('radarFrontNote');
         if (!from || !to || from === to) {
-          box.textContent = '—';
+          dEl.textContent = fEl.textContent = sEl.textContent = '—';
+          frontEl.classList.add('hidden');
           return;
         }
         try {
           const data = await fetch(
             `/api/routes/live-stats?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
           ).then((r) => r.json());
-          const parts = [
-            `<span>${esc(t('radarDrivers'))}: <strong>${esc(data.online_drivers ?? 0)}</strong></span>`,
-            `<span>${esc(t('radarFilling'))}: <strong>${esc(data.filling_cars ?? 0)}</strong></span>`,
-            `<span>${esc(t('radarSeats'))}: <strong>${esc(data.free_seats_in_filling_cars ?? 0)}</strong></span>`,
-          ];
+          dEl.textContent = String(data.online_drivers ?? 0);
+          fEl.textContent = String(data.filling_cars ?? 0);
+          sEl.textContent = String(data.free_seats_in_filling_cars ?? 0);
           if (data.front_seat_available) {
-            parts.push(`<span style="color:var(--success);font-weight:700;">${esc(t('radarFrontOpen'))}</span>`);
+            frontEl.textContent = t('radarFrontOpen');
+            frontEl.classList.remove('hidden');
+          } else {
+            frontEl.classList.add('hidden');
           }
-          box.innerHTML = parts.join('');
         } catch {
-          box.textContent = '—';
+          dEl.textContent = fEl.textContent = sEl.textContent = '—';
+          frontEl.classList.add('hidden');
         }
       }
 
@@ -1859,6 +3129,8 @@
           <span>${esc(t('bonusWallet'))}: <strong class="mono" style="color:var(--accent);">${esc(bonus)}</strong></span>
         `;
         document.getElementById('phoneCaptureBlock').classList.toggle('hidden', Boolean(state.user.has_phone));
+        renderGreeting();
+        syncBookingUI();
       }
 
       async function loadMyOrders() {
@@ -1868,6 +3140,89 @@
           state.myOrders = Array.isArray(res.orders) ? res.orders : [];
           renderMyOrders();
         } catch {}
+      }
+
+      function renderActiveBanner(active) {
+        const wrap = document.getElementById('activeBannerWrap');
+        if (!active) {
+          wrap.classList.add('hidden');
+          wrap.innerHTML = '';
+          return;
+        }
+        const statusLabel = t(`status_${active.status}`);
+        const priceTxt =
+          active.service_type === 'parcel' || !active.price
+            ? t('negotiable')
+            : `${fmtMoney(active.payable ?? active.price)} ${t('currency')}`;
+        const drvHtml = active.driver
+          ? `<div class="active-banner-driver">
+               <span><strong>${esc(active.driver.name || '')}</strong>${active.driver.car_model ? ` · ${esc(active.driver.car_model)}` : ''}</span>
+               ${active.driver.car_number ? `<span class="mono" style="font-weight:700;">${esc(active.driver.car_number)}</span>` : ''}
+             </div>`
+          : '';
+        const acts = [];
+        if (active.driver && active.driver.phone && ['accepted', 'in_progress'].includes(active.status)) {
+          acts.push(`<a class="btn-solid-white" href="tel:${esc(active.driver.phone)}">${esc(t('callDriver'))}</a>`);
+        }
+        if (['new', 'accepted'].includes(active.status)) {
+          acts.push(`<button type="button" class="btn-ghost-white" data-cancel-order="${esc(active.id)}">${esc(t('cancelOrder'))}</button>`);
+        }
+        wrap.innerHTML = `
+          <div class="active-banner">
+            <div class="active-banner-top">
+              <div class="active-banner-left">
+                <div class="radar-ring-wrap" aria-hidden="true">
+                  ${active.status === 'new' ? '<span class="radar-ring-pulse"></span>' : ''}
+                  <span class="radar-ring-core"></span>
+                </div>
+                <div style="min-width:0;flex:1;">
+                  <div class="active-banner-status">#${esc(active.id)} · ${esc(statusLabel)}</div>
+                  <div class="active-banner-route">${esc(active.from_city)} → ${esc(active.to_city)}</div>
+                </div>
+              </div>
+              <div class="mono" style="font-weight:800;font-size:15px;white-space:nowrap;">${esc(priceTxt)}</div>
+            </div>
+            ${drvHtml}
+            ${acts.length ? `<div class="active-banner-actions">${acts.join('')}</div>` : ''}
+          </div>
+        `;
+        wrap.classList.remove('hidden');
+      }
+
+      function renderRecentRoutes() {
+        const wrap = document.getElementById('recentRoutesWrap');
+        const grid = document.getElementById('recentRoutesGrid');
+        const seen = new Set();
+        const unique = [];
+        for (const o of state.myOrders) {
+          if (o.service_type === 'parcel' || !o.from_city || !o.to_city) continue;
+          const k = `${o.from_city.toLowerCase()}->${o.to_city.toLowerCase()}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          unique.push(o);
+          if (unique.length >= 2) break;
+        }
+        if (!unique.length) {
+          wrap.classList.add('hidden');
+          return;
+        }
+        grid.className = unique.length === 2 ? 'recent-grid two-cols' : 'recent-grid';
+        grid.innerHTML = unique
+          .map(
+            (o) => `
+            <button type="button" class="recent-btn" data-repeat-from="${esc(o.from_city)}" data-repeat-to="${esc(o.to_city)}" data-repeat-addr="${esc(o.from_address || '')}">
+              <span class="recent-ico" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </span>
+              <span class="recent-text">
+                <div class="recent-route">${esc(o.from_city)} → ${esc(o.to_city)}</div>
+                <div class="recent-sub">${esc(t('repeatRouteHint'))}</div>
+              </span>
+            </button>
+          `
+          )
+          .join('');
+        wrap.classList.remove('hidden');
       }
 
       function renderOrderCardHtml(o, showCancel) {
@@ -1909,7 +3264,7 @@
                   <span class="mono">${esc(fmtTime(o.created_at))}</span>
                 </div>
               </div>
-              <div style="text-align:right;">
+              <div style="text-align:right;flex-shrink:0;">
                 <div class="mono" style="font-weight:700;font-size:15px;">${esc(priceTxt)}</div>
                 <div class="status-text status-${esc(o.status)}" style="font-size:12px;">${esc(statusLabel)}</div>
               </div>
@@ -1923,6 +3278,9 @@
 
       function renderMyOrders() {
         const active = state.myOrders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status));
+        renderActiveBanner(active);
+        renderRecentRoutes();
+
         const activeBody = document.getElementById('activeOrderBody');
         if (active) {
           activeBody.className = '';
@@ -1941,11 +3299,14 @@
       }
 
       async function handleCreateOrder() {
-        if (state.booking.from_city === state.booking.to_city) {
+        if (state.submittingOrder) return;
+        const b = state.booking;
+        if (b.from_city === b.to_city) {
           showToast(t('errSameCity'));
           haptic('error');
           return;
         }
+        state.submittingOrder = true;
         const btn = document.getElementById('submitOrderBtn');
         btn.disabled = true;
         btn.textContent = t('submitting');
@@ -1966,37 +3327,64 @@
             renderPassengerProfile();
           }
 
+          // Fold "other passenger" and "card payment" into driver note exactly like Sarix Go mobile app
+          let finalNote = b.note.trim();
+          if (b.other_name.trim() || b.other_phone.trim()) {
+            const otherLine = `Boshqa odam: ${b.other_name.trim()} ${b.other_phone.trim()}`.trim();
+            finalNote = finalNote ? `${finalNote}\n${otherLine}` : otherLine;
+          }
+          if (b.service_type !== 'parcel' && b.payment_method === 'card') {
+            const payTag = "To'lov: Karta orqali";
+            if (!finalNote.includes(payTag)) {
+              finalNote = finalNote ? `${finalNote}\n${payTag}` : payTag;
+            }
+          }
+
           const payload = {
-            service_type: state.booking.service_type,
-            from_city: state.booking.from_city,
-            to_city: state.booking.to_city,
-            person_count: state.booking.service_type === 'taxi' ? state.booking.person_count : 1,
-            pickup_type: state.booking.pickup_type,
-            front_seat: state.booking.front_seat,
-            female_only: state.booking.female_only,
-            has_roof_rack: state.booking.has_roof_rack,
-            departure_time: state.booking.departure_time,
-            from_address: document.getElementById('pickupAddress').value.trim(),
-            note: document.getElementById('orderNote').value.trim(),
-            source: 'telegram_miniapp',
+            service_type: b.service_type,
+            from_city: b.from_city,
+            to_city: b.to_city,
+            person_count: b.service_type === 'full_car' ? 4 : b.service_type === 'taxi' ? b.person_count : 1,
+            pickup_type: b.pickup_type,
+            front_seat: b.front_seat,
+            female_only: b.female_only,
+            has_roof_rack: b.has_roof_rack,
+            departure_time: b.departure_time,
+            from_address: b.from_address.trim() || undefined,
+            landmark: b.landmark.trim() || undefined,
+            note: finalNote || undefined,
+            promo_code: b.promo_code.trim() || undefined,
+            use_bonus: b.service_type !== 'parcel' && b.use_bonus && Number((state.user && state.user.bonus_balance) || 0) > 0 ? true : undefined,
           };
-          if (state.booking.service_type === 'parcel') {
-            payload.parcel_recipient_name = document.getElementById('parcelRecipient').value.trim();
-            payload.parcel_recipient_phone = document.getElementById('parcelPhone').value.trim();
+
+          if (b.service_type === 'parcel') {
+            payload.parcel_recipient_name = document.getElementById('parcelRecipient').value.trim() || undefined;
+            payload.parcel_recipient_phone = document.getElementById('parcelPhone').value.trim() || undefined;
+            payload.parcel_payer = b.parcel_payer;
+            payload.parcel_note = document.getElementById('parcelNote').value.trim() || undefined;
           }
 
           await apiFetch('/api/orders', { method: 'POST', body: JSON.stringify(payload) });
           haptic('success');
           showToast(t('orderCreated'));
-          document.getElementById('orderNote').value = '';
+
+          // Clear single-use note/promo after success
+          b.note = '';
+          b.promo_code = '';
+          b.promo_info = null;
+          b.other_name = '';
+          b.other_phone = '';
+          document.getElementById('parcelNote').value = '';
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+
           await loadMyOrders();
           loadPitakRadar();
         } catch (err) {
           haptic('error');
           showToast(err.message || t('errGeneric'));
         } finally {
-          btn.disabled = false;
-          btn.textContent = t('submitOrder');
+          state.submittingOrder = false;
+          syncBookingUI();
         }
       }
 
@@ -2107,8 +3495,8 @@
                         ${p.processed_at ? `<span class="meta-sep">·</span><span class="mono">${esc(fmtTime(p.processed_at))}</span>` : ''}
                       </div>
                     </div>
-                    <div style="text-align:right;">
-                      <div class="mono" style="font-weight:700;font-size:15.5px;">${esc(fmtMoney(p.amount))} ${esc(t('currency'))}</div>
+                    <div style="text-align:right;flex-shrink:0;">
+                      <div class="mono" style="font-weight:700;font-size:15px;">${esc(fmtMoney(p.amount))} ${esc(t('currency'))}</div>
                       <div class="status-text ${stClass}" style="font-size:12px;">${esc(stLabel)}</div>
                     </div>
                   </div>
@@ -2225,7 +3613,7 @@
                         <span class="mono">${esc(fmtTime(d.last_active))}</span>
                       </div>
                     </div>
-                    <div style="text-align:right;">
+                    <div style="text-align:right;flex-shrink:0;">
                       <div class="mono" style="font-weight:700;font-size:15px;">${esc(fmtMoney(d.balance || 0))}</div>
                       <div style="font-size:11.5px;color:var(--text-muted);">${esc(t('balanceLabel'))}</div>
                     </div>
@@ -2314,7 +3702,7 @@
                         ${o.driver_name ? `<span class="meta-sep">·</span><span>${esc(o.driver_name)} ${o.driver_car_number ? `(${esc(o.driver_car_number)})` : ''}</span>` : ''}
                       </div>
                     </div>
-                    <div style="text-align:right;">
+                    <div style="text-align:right;flex-shrink:0;">
                       <div class="mono" style="font-weight:700;font-size:15px;">${esc(priceTxt)}</div>
                       <div class="status-text status-${esc(o.status)}" style="font-size:12px;">${esc(t(`status_${o.status}`))}</div>
                     </div>
@@ -2356,85 +3744,153 @@
           switchMainTab(btn.getAttribute('data-tab'));
         });
 
-        // Booking controls
+        // Service selection
         document.getElementById('serviceSeg').addEventListener('click', (e) => {
           const btn = e.target.closest('[data-service]');
           if (!btn) return;
-          const svc = btn.getAttribute('data-service');
-          state.booking.service_type = svc;
-          document.querySelectorAll('#serviceSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-          document.getElementById('seatsBlock').classList.toggle('hidden', svc !== 'taxi');
-          document.getElementById('optionsBlock').classList.toggle('hidden', svc === 'parcel');
-          document.getElementById('parcelBlock').classList.toggle('hidden', svc !== 'parcel');
+          state.booking.service_type = btn.getAttribute('data-service');
           haptic('light');
-          updateFare();
+          syncBookingUI();
         });
 
-        document.getElementById('fromCity').addEventListener('change', (e) => {
-          state.booking.from_city = e.target.value;
-          updateFare();
-          loadPitakRadar();
+        // Vertical route card & city picker sheet
+        document.getElementById('pickFromBtn').addEventListener('click', () => {
+          haptic('light');
+          openCityPicker('from');
         });
-
-        document.getElementById('toCity').addEventListener('change', (e) => {
-          state.booking.to_city = e.target.value;
-          updateFare();
-          loadPitakRadar();
+        document.getElementById('pickToBtn').addEventListener('click', () => {
+          haptic('light');
+          openCityPicker('to');
         });
-
         document.getElementById('swapCitiesBtn').addEventListener('click', () => {
           const tmp = state.booking.from_city;
           state.booking.from_city = state.booking.to_city;
           state.booking.to_city = tmp;
-          document.getElementById('fromCity').value = state.booking.from_city;
-          document.getElementById('toCity').value = state.booking.to_city;
           haptic('light');
-          updateFare();
+          syncBookingUI();
           loadPitakRadar();
         });
 
-        document.getElementById('seatsRow').addEventListener('click', (e) => {
-          const btn = e.target.closest('[data-seats]');
+        document.getElementById('citySearchInput').addEventListener('input', (e) => {
+          renderCityPickerList(e.target.value);
+        });
+        document.getElementById('cityPickerList').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pick-city]');
           if (!btn) return;
-          state.booking.person_count = Number(btn.getAttribute('data-seats'));
-          document.querySelectorAll('#seatsRow .seat-btn').forEach((b) => b.classList.toggle('active', b === btn));
-          haptic('light');
-          updateFare();
+          selectCityFromPicker(btn.getAttribute('data-pick-city'));
+        });
+        document.getElementById('closeCityModalBtn').addEventListener('click', () => {
+          document.getElementById('cityModal').classList.remove('open');
+        });
+        document.getElementById('cityModal').addEventListener('click', (e) => {
+          if (e.target.id === 'cityModal') e.target.classList.remove('open');
         });
 
-        document.getElementById('pickupSeg').addEventListener('click', (e) => {
-          const btn = e.target.closest('[data-pickup]');
-          if (!btn) return;
-          state.booking.pickup_type = btn.getAttribute('data-pickup');
-          document.querySelectorAll('#pickupSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-          haptic('light');
-        });
-
-        const toggleOpt = (id, key, markId) => {
-          document.getElementById(id).addEventListener('click', () => {
-            state.booking[key] = !state.booking[key];
-            document.getElementById(id).classList.toggle('active', state.booking[key]);
-            document.getElementById(markId).textContent = state.booking[key] ? '✓' : '';
-            haptic('light');
-          });
-        };
-        toggleOpt('optFrontSeat', 'front_seat', 'optFrontSeatMark');
-        toggleOpt('optFemale', 'female_only', 'optFemaleMark');
-        toggleOpt('optRack', 'has_roof_rack', 'optRackMark');
-
+        // Time presets
         document.getElementById('timePresets').addEventListener('click', (e) => {
           const btn = e.target.closest('[data-time]');
           if (!btn) return;
           state.booking.departure_time = btn.getAttribute('data-time');
           renderTimePresets();
           haptic('light');
+          syncBookingUI();
         });
 
+        // Seats + quick full-car toggle
+        document.getElementById('seatsRow').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-seats]');
+          if (!btn) return;
+          state.booking.service_type = 'taxi';
+          state.booking.person_count = Number(btn.getAttribute('data-seats'));
+          haptic('light');
+          syncBookingUI();
+        });
+
+        document.getElementById('quickFullCarBtn').addEventListener('click', () => {
+          state.booking.service_type = state.booking.service_type === 'full_car' ? 'taxi' : 'full_car';
+          haptic('light');
+          syncBookingUI();
+        });
+
+        // Payment method (Cash / Card)
+        document.getElementById('paymentMethodGrid').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-paymethod]');
+          if (!btn) return;
+          state.booking.payment_method = btn.getAttribute('data-paymethod');
+          haptic('light');
+          syncBookingUI();
+        });
+
+        // Pickup type
+        document.getElementById('pickupSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pickup]');
+          if (!btn) return;
+          state.booking.pickup_type = btn.getAttribute('data-pickup');
+          haptic('light');
+          syncBookingUI();
+        });
+
+        // Parcel payer
+        document.getElementById('parcelPayerGrid').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-payer]');
+          if (!btn) return;
+          state.booking.parcel_payer = btn.getAttribute('data-payer');
+          haptic('light');
+          syncBookingUI();
+        });
+
+        // Comfort toggles
+        const bindToggle = (id, key) => {
+          document.getElementById(id).addEventListener('click', () => {
+            state.booking[key] = !state.booking[key];
+            haptic('light');
+            syncBookingUI();
+          });
+        };
+        bindToggle('optFrontSeat', 'front_seat');
+        bindToggle('optFemale', 'female_only');
+        bindToggle('optRack', 'has_roof_rack');
+
+        // Bonus switch
+        document.getElementById('useBonusSwitch').addEventListener('click', () => {
+          state.booking.use_bonus = !state.booking.use_bonus;
+          haptic('light');
+          syncBookingUI();
+        });
+
+        // Extras Bottom Sheet
+        document.getElementById('openExtrasBtn').addEventListener('click', () => {
+          haptic('light');
+          openExtrasModal();
+        });
+        document.getElementById('closeExtrasBtn').addEventListener('click', () => {
+          document.getElementById('extrasModal').classList.remove('open');
+        });
+        document.getElementById('extrasModal').addEventListener('click', (e) => {
+          if (e.target.id === 'extrasModal') e.target.classList.remove('open');
+        });
+        document.getElementById('applyPromoBtn').addEventListener('click', validatePromoInModal);
+        document.getElementById('saveExtrasBtn').addEventListener('click', saveExtrasFromModal);
+
+        // Submit & refresh
         document.getElementById('submitOrderBtn').addEventListener('click', handleCreateOrder);
         document.getElementById('refreshMyOrdersBtn').addEventListener('click', () => { haptic('light'); loadMyOrders(); });
         document.getElementById('refreshHistoryBtn').addEventListener('click', () => { haptic('light'); loadMyOrders(); });
 
+        // Delegated click handlers inside mainRoot
         document.getElementById('mainRoot').addEventListener('click', (e) => {
+          const repeatBtn = e.target.closest('[data-repeat-from]');
+          if (repeatBtn) {
+            state.booking.service_type = 'taxi';
+            state.booking.from_city = repeatBtn.getAttribute('data-repeat-from');
+            state.booking.to_city = repeatBtn.getAttribute('data-repeat-to');
+            const addr = repeatBtn.getAttribute('data-repeat-addr');
+            if (addr) state.booking.from_address = addr;
+            haptic('light');
+            syncBookingUI();
+            loadPitakRadar();
+            return;
+          }
           const cancelBtn = e.target.closest('[data-cancel-order]');
           if (cancelBtn) {
             handleCancelOrder(cancelBtn.getAttribute('data-cancel-order'));
@@ -2519,7 +3975,7 @@
           loadAdminOrders();
         });
 
-        // Modals
+        // Admin modals
         document.getElementById('closeReceiptBtn').addEventListener('click', () => {
           document.getElementById('receiptModal').classList.remove('open');
         });
@@ -2546,7 +4002,6 @@
       async function boot() {
         wireEvents();
 
-        // Sync initial theme with Telegram or saved preference
         const savedTheme = localStorage.getItem('sarix_wa_theme');
         const initialDark = savedTheme
           ? savedTheme === 'dark'
@@ -2568,7 +4023,6 @@
           return;
         }
 
-        // Auto-detect Telegram language on first visit
         if (!localStorage.getItem('sarix_wa_lang') && tg.initDataUnsafe && tg.initDataUnsafe.user) {
           const lc = String(tg.initDataUnsafe.user.language_code || '').toLowerCase();
           if (lc.startsWith('ru')) state.lang = 'ru';
@@ -2601,7 +4055,7 @@
             switchMainTab('book');
           }
 
-          // Background live polling: keeps active order & admin live stats fresh
+          // Background live polling: faster when searching for driver, steady otherwise
           state.pollTimer = setInterval(() => {
             if (document.hidden) return;
             if (state.activeTab === 'admin' && state.isAdmin) {
@@ -2611,7 +4065,7 @@
               if (hasActive) loadMyOrders();
               if (state.activeTab === 'book') loadPitakRadar();
             }
-          }, 15000);
+          }, 10000);
         } catch (err) {
           document.getElementById('bootLoader').classList.add('hidden');
           document.getElementById('outsideTelegramView').classList.remove('hidden');
