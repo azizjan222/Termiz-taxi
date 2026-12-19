@@ -16,7 +16,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app import config
 from app.api.drivers import require_driver
-from app.utils.timefmt import iso_utc
 from app.database import get_session
 from app.models import BalanceTransaction, Driver, Payment
 from app.services.dynamic_settings import (
@@ -30,6 +29,7 @@ from app.services.receipt_verifier import (
     format_ai_admin_note,
     verify_receipt_image,
 )
+from app.utils.timefmt import iso_utc
 
 logger = logging.getLogger(__name__)
 MAX_AI_AUTO_TOPUPS_PER_DAY = 5

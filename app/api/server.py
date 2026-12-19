@@ -299,6 +299,7 @@ async def driver_order_deeplink(request: web.Request) -> web.Response:
     """
     from html import escape
     from urllib.parse import quote
+
     from app.database import get_session
     from app.models import Order
     from app.services import notify_i18n as nt

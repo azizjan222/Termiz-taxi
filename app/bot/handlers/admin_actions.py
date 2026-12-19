@@ -355,7 +355,6 @@ async def add_balance_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 # ---------------- Smart Telegram Group Parser & Auto-Funnel ---------------- #
 
 import re
-import time as _time
 from html import escape as _escape
 
 # Reply only once every N messages per group (instead of replying to every message).
@@ -952,7 +951,7 @@ async def cmd_group_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if sent_groups > 0:
         if message:
             await message.reply_text(
-                f"✅ Guruhga reklama posti yuborildi va qadaldi (pin qilindi)!"
+                "✅ Guruhga reklama posti yuborildi va qadaldi (pin qilindi)!"
             )
     else:
         # Fallback: send the post right here so the admin has it and explain how to trigger in group

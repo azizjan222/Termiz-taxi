@@ -301,7 +301,11 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       backgroundColor: 'rgba(2, 6, 23, 0.68)',
     },
     backdrop: {
-      ...StyleSheet.absoluteFillObject,
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
     },
     sheet: {
       backgroundColor: colors.background,

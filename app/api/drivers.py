@@ -1512,6 +1512,7 @@ async def accept_order(request: web.Request) -> web.Response:
                 bot = request.app.get("bot")
                 if bot:
                     from html import escape
+
                     from app.bot import keyboards as kb
                     driver_name = escape((" ".join(
                         p for p in [d.first_name, d.last_name] if p

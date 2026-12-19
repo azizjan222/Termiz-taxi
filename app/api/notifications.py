@@ -25,7 +25,8 @@ _MAX_LIMIT = 100
 
 
 from datetime import datetime, timedelta
-from app.models import Announcement, AnnouncementRead, Driver, NotificationLog, User
+
+from app.models import NotificationLog
 
 
 async def register_token(request: web.Request) -> web.Response:

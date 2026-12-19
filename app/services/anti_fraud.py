@@ -21,7 +21,6 @@ from html import escape
 
 from telegram import Bot
 
-from app import config
 from app.bot.state import ADMIN_ID, BOT_TOKEN
 from app.database import get_session
 from app.models import BalanceTransaction, Driver, Order

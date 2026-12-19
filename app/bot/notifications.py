@@ -614,6 +614,7 @@ def has_pending_group_orders(
 ) -> bool:
     """Return True if there is at least one unaccepted ('new') order currently posted in the group."""
     import json
+
     from app.database import get_session
     from app.models import Order, Setting
 
@@ -690,6 +691,7 @@ def _save_group_order_messages(order_id: int, sent_pairs: list[tuple[int, int]])
     if not sent_pairs:
         return
     import json
+
     from app.database import get_session
     from app.models import Setting
 
@@ -732,6 +734,7 @@ def _save_group_order_messages(order_id: int, sent_pairs: list[tuple[int, int]])
 def _pop_group_order_messages(order_id: int) -> list[tuple[int, int]]:
     """Retrieve and remove stored [(chat_id, message_id), ...] for an order."""
     import json
+
     from app.database import get_session
     from app.models import Setting
 
@@ -991,13 +994,15 @@ async def notify_online_drivers_telegram_order(bot, order, drivers: list) -> Non
 async def broadcast_bot_order_to_app(bot, order) -> None:
     """Broadcast a bot-created order to the Sarix Driver mobile app (WebSocket + Push) and notify Admin."""
     from datetime import datetime
+
     from sqlalchemy import or_
+
     from app.api.drivers import get_min_driver_balance
     from app.api.orders import _serialize_order
+    from app.api.websocket import ws_manager
     from app.database import get_session
     from app.models import Driver, Order
     from app.services import notify_i18n as nt
-    from app.api.websocket import ws_manager
 
     session = get_session()
     try:

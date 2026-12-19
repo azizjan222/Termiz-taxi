@@ -164,6 +164,7 @@ async def verify_otp_endpoint(request: web.Request) -> web.Response:
         if is_new:
             try:
                 import asyncio
+
                 from app.bot.notifications import notify_admin_new_passenger
                 asyncio.create_task(
                     notify_admin_new_passenger(
@@ -405,6 +406,7 @@ def _issue_passenger_login(db, sess, profile_photo_url: str = "") -> web.Respons
     if is_new:
         try:
             import asyncio
+
             from app.bot.notifications import notify_admin_new_passenger
             full_name = " ".join(p for p in [user.first_name, user.last_name] if p).strip()
             asyncio.create_task(

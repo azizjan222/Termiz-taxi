@@ -1,8 +1,8 @@
 """Admin Telegram commands for managing apps via bot."""
-from datetime import datetime, timedelta
-from html import escape
 import logging
 import math
+from datetime import datetime, timedelta
+from html import escape
 
 from sqlalchemy import func
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -875,6 +875,7 @@ async def cmd_min_version(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     import re
     from datetime import datetime
+
     from app.models import Setting
     from app.services.dynamic_settings import get_driver_min_version, get_passenger_min_version
 
@@ -1688,7 +1689,7 @@ def _render_live_drivers(
     nav_row = []
     if page > 1:
         nav_row.append(InlineKeyboardButton("◀️ Oldingi", callback_data=f"adm_onl:{tab}:{page - 1}"))
-    nav_row.append(InlineKeyboardButton(f"🔄 Jonli yangilash", callback_data=f"adm_onl:{tab}:{page}"))
+    nav_row.append(InlineKeyboardButton("🔄 Jonli yangilash", callback_data=f"adm_onl:{tab}:{page}"))
     if page < total_pages:
         nav_row.append(InlineKeyboardButton("Keyingi ▶️", callback_data=f"adm_onl:{tab}:{page + 1}"))
     kb_rows.append(nav_row)
