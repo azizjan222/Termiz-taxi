@@ -45,7 +45,7 @@ import { describeApiError, formatAmount } from '../api/errors';
 import { useDriverStore } from '../store/driver';
 import { useRealtimeStore } from '../store/realtime';
 import { useThemeStore } from '../store/theme';
-import { typography, spacing, radius } from '../theme';
+import { typography, spacing } from '../theme';
 import type { ThemeColors } from '../theme/colors-themed';
 
 export type WalletHubTab = 'topup' | 'payments' | 'ledger';

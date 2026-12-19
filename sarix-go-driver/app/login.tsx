@@ -42,10 +42,8 @@ export default function LoginScreen() {
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
 
-  const currentLang = useMemo(
-    () => SUPPORTED_LANGUAGES.find((l) => l.code === i18n.language) || SUPPORTED_LANGUAGES[0],
-    [i18n.language]
-  );
+  const currentLang =
+    SUPPORTED_LANGUAGES.find((l) => l.code === i18n.language) || SUPPORTED_LANGUAGES[0];
 
   // Entrance animation for the content.
   const [fade] = useState(() => new Animated.Value(0));

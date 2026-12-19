@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -45,7 +45,7 @@ export const ForceUpdateModal: React.FC<Props> = ({
   const downloadAndInstall = useOtaUpdateStore((s) => s.downloadAndInstall);
   const restartNow = useOtaUpdateStore((s) => s.restartNow);
 
-  const progressAnim = useRef(new Animated.Value(0)).current;
+  const [progressAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (visible) {

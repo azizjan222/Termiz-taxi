@@ -326,7 +326,7 @@ export default function OrderDetailScreen() {
     } catch {
       // Ignore transient errors during polling
     }
-  }, [id, t]);
+  }, [id, isValidOrderId, numericOrderId, t]);
 
   const load = async () => {
     if (!isValidOrderId) {
@@ -647,7 +647,7 @@ export default function OrderDetailScreen() {
     ]);
   };
 
-  const cancelReasonOptions: Array<{ code: PassengerCancelReasonCode; label: string }> = [
+  const cancelReasonOptions: { code: PassengerCancelReasonCode; label: string }[] = [
     { code: 'driver_asked_cancel', label: t('order.cancelReasonDriverAsked') },
     { code: 'driver_too_far', label: t('order.cancelReasonDriverFar') },
     { code: 'plans_changed', label: t('order.cancelReasonPlansChanged') },

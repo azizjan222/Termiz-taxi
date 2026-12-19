@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -50,8 +50,8 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
     visible &&
     (status === 'available' || status === 'downloading' || status === 'ready' || status === 'error');
 
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const [progressAnim] = useState(() => new Animated.Value(0));
+  const [pulseAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     Animated.timing(progressAnim, {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -86,7 +86,7 @@ const STARS: StarSpec[] = Array.from({ length: 14 }, (_, i) => ({
   delay: i * 240,
 }));
 
-const FestiveSnowBackdrop: React.FC<{ reduceMotion: boolean }> = React.memo(({ reduceMotion }) => {
+const FestiveSnowBackdrop: React.FC<{ reduceMotion: boolean }> = React.memo(function FestiveSnowBackdrop({ reduceMotion }) {
   const flakeAnims = useMemo(() => FLAKES.map(() => new Animated.Value(0)), []);
   const starAnims = useMemo(() => STARS.map(() => new Animated.Value(0.35)), []);
 
@@ -258,7 +258,7 @@ export const YearInReviewModal: React.FC<YearInReviewModalProps> = ({ visible, o
   const [localVisits, setLocalVisits] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
 
-  const cardAnim = useRef(new Animated.Value(1)).current;
+  const [cardAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     let active = true;
