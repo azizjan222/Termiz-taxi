@@ -29,9 +29,9 @@ from app.admin.audit import add_actor_audit
 from app.admin.middleware import client_ip
 from app.database import get_session
 from app.models import BalanceTransaction, Driver, Payment, User
+from app.services.otp import normalize_phone
 from app.services.push import notify_balance_topup
 from app.utils.auth import create_token, decode_token, get_token_from_request, require_auth
-from app.utils.phone import normalize_phone
 
 logger = logging.getLogger("sarixgo.webapp")
 
