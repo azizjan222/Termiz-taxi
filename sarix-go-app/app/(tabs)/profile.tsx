@@ -24,6 +24,7 @@ import Constants from 'expo-constants';
 
 import { Icon, type IconName } from '../../src/components/Icon';
 import { LogoutConfirmModal } from '../../src/components/LogoutConfirmModal';
+import { YearInReviewModal } from '../../src/components/YearInReviewModal';
 import { useAuthStore } from '../../src/store/auth';
 import { uploadProfilePhoto, updateProfile } from '../../src/api/auth';
 import { API_URL } from '../../src/api/client';
@@ -73,6 +74,7 @@ export default function ProfileScreen() {
   const [quickSettingsVisible, setQuickSettingsVisible] = useState(false);
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [yearReviewVisible, setYearReviewVisible] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -194,6 +196,13 @@ export default function ProfileScreen() {
 
   const menuGroups: MenuItem[][] = [
     [
+      {
+        icon: 'star',
+        labelKey: 'yearReview.menuTitle',
+        iconBg: isDark ? 'rgba(251, 191, 36, 0.2)' : '#FEF3C7',
+        iconColor: isDark ? '#FDE68A' : '#D97706',
+        onPress: () => setYearReviewVisible(true),
+      },
       {
         icon: 'gift',
         labelKey: 'profile.inviteFriends',
@@ -617,6 +626,11 @@ export default function ProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <YearInReviewModal
+        visible={yearReviewVisible}
+        onClose={() => setYearReviewVisible(false)}
+      />
     </SafeAreaView>
   );
 }

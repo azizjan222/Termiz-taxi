@@ -12,6 +12,7 @@ import Constants from 'expo-constants';
 
 import { Icon, type IconName } from '../../src/components/Icon';
 import { LogoutConfirmModal } from '../../src/components/LogoutConfirmModal';
+import { YearInReviewModal } from '../../src/components/YearInReviewModal';
 import { useDriverStore } from '../../src/store/driver';
 import { getSupportInfo, type SupportInfo } from '../../src/api/ai';
 import {
@@ -44,6 +45,7 @@ export default function ProfileScreen() {
   const [carSheetVisible, setCarSheetVisible] = useState(false);
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [yearReviewVisible, setYearReviewVisible] = useState(false);
   const [firstNameDraft, setFirstNameDraft] = useState('');
   const [lastNameDraft, setLastNameDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -198,6 +200,15 @@ export default function ProfileScreen() {
   }[] = [
     {
       items: [
+        {
+          key: 'yearReview',
+          icon: 'star',
+          iconBg: isDark ? 'rgba(251, 191, 36, 0.2)' : '#FEF3C7',
+          iconColor: isDark ? '#FDE68A' : '#D97706',
+          title: t('yearReview.menuTitle'),
+          sub: t('yearReview.menuSub'),
+          onPress: () => setYearReviewVisible(true),
+        },
         {
           key: 'wallet',
           icon: 'wallet',
@@ -740,6 +751,11 @@ export default function ProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <YearInReviewModal
+        visible={yearReviewVisible}
+        onClose={() => setYearReviewVisible(false)}
+      />
     </SafeAreaView>
   );
 }

@@ -11,11 +11,14 @@ import { useTranslation } from 'react-i18next';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import * as Location from 'expo-location';
+import { LinearGradient } from 'expo-linear-gradient';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import {
   listAvailableOrders, acceptOrder, setOnline as apiSetOnline, listMyActive,
   MIN_BALANCE_FALLBACK, type DriverOrder,
 } from '../../src/api/driver';
+import { DRIVER_YEAR_REVIEW_SEEN_KEY } from '../../src/api/yearReview';
 import { describeApiError } from '../../src/api/errors';
 import { useDriverStore } from '../../src/store/driver';
 import { useRealtimeStore } from '../../src/store/realtime';
@@ -32,6 +35,7 @@ import { IncomingOrderModal } from '../../src/components/IncomingOrderModal';
 import { AcceptButton } from '../../src/components/AcceptButton';
 import { WinterHolidayBanner } from '../../src/components/WinterHolidayBanner';
 import { WinterSnowOverlay } from '../../src/components/WinterSnowOverlay';
+import { YearInReviewModal } from '../../src/components/YearInReviewModal';
 import {
   stopAlert,
   playDriverStatusChime,
@@ -109,9 +113,16 @@ export default function OrdersScreen() {
 
   // Prominent disclosure modal for Google Play compliance before requesting location permission
   const [disclosureVisible, setDisclosureVisible] = useState(false);
+  const disclosureVisibleRef = useRef(false);
   const disclosureResolverRef = useRef<((accepted: boolean) => void) | null>(null);
   const [bgPermMissing, setBgPermMissing] = useState(false);
   const [driverCoords, setDriverCoords] = useState<Coords | null>(null);
+  const [yearReviewVisible, setYearReviewVisible] = useState(false);
+  const yearReviewCheckedRef = useRef(false);
+
+  useEffect(() => {
+    disclosureVisibleRef.current = disclosureVisible;
+  }, [disclosureVisible]);
 
   const checkBgPermissions = useCallback(async () => {
     try {
@@ -157,6 +168,27 @@ export default function OrdersScreen() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!driver?.id || yearReviewCheckedRef.current) return;
+    yearReviewCheckedRef.current = true;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    AsyncStorage.getItem(DRIVER_YEAR_REVIEW_SEEN_KEY)
+      .then((seen) => {
+        if (!aliveRef.current || seen === '1') return;
+        timer = setTimeout(() => {
+          if (!aliveRef.current || incomingOrderRef.current || disclosureVisibleRef.current) return;
+          AsyncStorage.setItem(DRIVER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
+          setYearReviewVisible(true);
+        }, 750);
+      })
+      .catch(() => {});
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [driver?.id]);
 
   const confirmBackgroundTracking = useCallback(
     () =>
@@ -916,6 +948,39 @@ export default function OrdersScreen() {
       {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
       <WinterHolidayBanner />
 
+      {/* Festive Year-End Wrapped Entry Card */}
+      <TouchableOpacity
+        onPress={() => {
+          AsyncStorage.setItem(DRIVER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
+          setYearReviewVisible(true);
+        }}
+        activeOpacity={0.88}
+        accessibilityRole="button"
+        style={styles.yearReviewWrap}
+      >
+        <LinearGradient
+          colors={['#071A3F', '#11336E', '#1E4FA0']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.yearReviewCard}
+        >
+          <View style={styles.yearReviewIcon}>
+            <MaterialCommunityIcons name="snowflake" size={20} color="#FDE68A" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.yearReviewTitle} numberOfLines={1}>
+              {t('yearReview.bannerCta')}
+            </Text>
+            <Text style={styles.yearReviewSub} numberOfLines={1}>
+              {t('yearReview.bannerSub')}
+            </Text>
+          </View>
+          <View style={styles.yearReviewArrow}>
+            <Icon name="arrowRight" size={15} color="#071A3F" />
+          </View>
+        </LinearGradient>
+      </TouchableOpacity>
+
       {/* Background alert permission warning when Online */}
       {onlineEnabled && bgPermMissing && (
         <TouchableOpacity
@@ -1208,6 +1273,11 @@ export default function OrdersScreen() {
           </View>
         </View>
       </Modal>
+
+      <YearInReviewModal
+        visible={yearReviewVisible}
+        onClose={() => setYearReviewVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -1277,6 +1347,49 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   guideBannerCtaText: { ...typography.small, color: colors.textOnPrimary, fontWeight: '700' },
   guideBannerClose: {
     padding: 4,
+  },
+  yearReviewWrap: {
+    borderRadius: radius.lg,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    overflow: 'hidden',
+  },
+  yearReviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.35)',
+    gap: 10,
+  },
+  yearReviewIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yearReviewTitle: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  yearReviewSub: {
+    ...typography.small,
+    color: '#DBEAFE',
+    marginTop: 1,
+  },
+  yearReviewArrow: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: { ...typography.h1, color: colors.text },
   headerSub: { ...typography.small, color: colors.textMuted, marginTop: 2, fontWeight: '600' },

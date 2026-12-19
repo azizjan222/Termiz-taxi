@@ -11,6 +11,7 @@ import { useAuthStore } from '../src/store/auth';
 import { useOrderStore } from '../src/store/order';
 import { useThemeStore } from '../src/store/theme';
 import { ForceUpdateModal } from '../src/components/ForceUpdateModal';
+import { InAppUpdateModal } from '../src/components/InAppUpdateModal';
 import { MaintenanceModal } from '../src/components/MaintenanceModal';
 import { AnimatedSplash } from '../src/components/AnimatedSplash';
 import { useAppUpdate } from '../src/hooks/useAppUpdate';
@@ -276,6 +277,7 @@ export default function RootLayout() {
             and stacking two full-screen blockers would hide it behind a retry button that
             cannot succeed. */}
         <MaintenanceModal visible={maintenance && !forceUpdate.show} onRetry={recheckMaintenance} />
+        <InAppUpdateModal suppressed={forceUpdate.show || maintenance} />
         <Stack
           screenOptions={{
             headerShown: false,

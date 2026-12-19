@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import Constants from 'expo-constants';
 
 import { Icon, IconText, type IconName } from '../src/components/Icon';
 import { getSupportInfo } from '../src/api/ai';
 import { changeLanguage, SUPPORTED_LANGUAGES, SupportedLanguage } from '../src/i18n';
 import { useThemeStore, type ThemeMode } from '../src/store/theme';
+import { useOtaUpdateStore } from '../src/store/otaUpdate';
 import { typography, spacing, radius } from '../src/theme';
 import type { ThemeColors } from '../src/theme/colors-themed';
 
@@ -29,6 +31,10 @@ export default function SettingsScreen() {
     (i18n.language as SupportedLanguage) || 'uz'
   );
   const [supportUrl, setSupportUrl] = useState('https://t.me/SarixGo_support_bot');
+  const otaStatus = useOtaUpdateStore((s) => s.status);
+  const checkForUpdate = useOtaUpdateStore((s) => s.checkForUpdate);
+  const openUpdateModal = useOtaUpdateStore((s) => s.openModal);
+  const appVersion = Constants.expoConfig?.version || '1.0.51';
 
   useEffect(() => {
     getSupportInfo()
@@ -106,6 +112,52 @@ export default function SettingsScreen() {
               </TouchableOpacity>
             );
           })}
+        </View>
+
+        {/* In-App Update Check */}
+        <IconText name="refresh" size={15} color={colors.text} textStyle={styles.sectionTitle}>
+          {t('inAppUpdate.settingsSection')}
+        </IconText>
+        <View style={styles.card}>
+          <TouchableOpacity
+            style={[styles.option, { borderBottomWidth: 0 }]}
+            onPress={() => {
+              if (otaStatus === 'available' || otaStatus === 'ready') {
+                openUpdateModal();
+              } else {
+                checkForUpdate({ manual: true, openModalIfAvailable: true });
+              }
+            }}
+            disabled={otaStatus === 'checking' || otaStatus === 'downloading'}
+            activeOpacity={0.75}
+          >
+            <Icon name="install" size={20} color={colors.primary} style={styles.optionFlag} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.optionLabel}>
+                {otaStatus === 'available'
+                  ? t('inAppUpdate.updateNow')
+                  : t('inAppUpdate.checkBtn')}
+              </Text>
+              <Text style={styles.updateSub}>
+                {otaStatus === 'checking'
+                  ? t('inAppUpdate.checking')
+                  : otaStatus === 'upToDate'
+                    ? t('inAppUpdate.upToDate', { version: appVersion })
+                    : otaStatus === 'available'
+                      ? t('inAppUpdate.availableInline')
+                      : otaStatus === 'error'
+                        ? t('inAppUpdate.checkErrorInline')
+                        : t('inAppUpdate.currentVersion', { version: appVersion })}
+              </Text>
+            </View>
+            {otaStatus === 'checking' || otaStatus === 'downloading' ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : otaStatus === 'upToDate' ? (
+              <Icon name="check" size={18} color={colors.success} />
+            ) : (
+              <Icon name="chevronRight" size={18} color={colors.textMuted} />
+            )}
+          </TouchableOpacity>
         </View>
 
         {/* Nimani yaxshilash kerak (Feedback) */}
@@ -187,4 +239,5 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   optionLabel: { flex: 1, ...typography.body, color: colors.text },
   optionLabelSelected: { fontWeight: '600' },
   optionCheck: { ...typography.h3, color: colors.success, fontWeight: '700' },
+  updateSub: { ...typography.small, color: colors.textSecondary, marginTop: 2 },
 });

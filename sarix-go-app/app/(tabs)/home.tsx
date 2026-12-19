@@ -9,13 +9,20 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { Icon, type IconName } from '../../src/components/Icon';
 import { WinterHolidayBanner } from '../../src/components/WinterHolidayBanner';
 import { isWinterSeason, WinterSnowOverlay } from '../../src/components/WinterSnowOverlay';
+import { YearInReviewModal } from '../../src/components/YearInReviewModal';
 import { listMyOrders, type Order } from '../../src/api/orders';
+import {
+  PASSENGER_YEAR_REVIEW_SEEN_KEY,
+  recordPassengerAppVisit,
+} from '../../src/api/yearReview';
 import { getUnreadCount } from '../../src/services/notificationHistory';
 import { useAuthStore } from '../../src/store/auth';
 import { useOrderStore } from '../../src/store/order';
@@ -73,9 +80,16 @@ export default function HomeScreen() {
   const [unread, setUnread] = useState(0);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [recentRoutes, setRecentRoutes] = useState<Order[]>([]);
+  const [yearReviewVisible, setYearReviewVisible] = useState(false);
   const locationPromptedRef = useRef(false);
+  const yearReviewCheckedRef = useRef(false);
+  const activeOrderRef = useRef<Order | null>(null);
   const mountedRef = useRef(true);
   const lastEventSeqRef = useRef(orderEventSeq);
+
+  useEffect(() => {
+    activeOrderRef.current = activeOrder;
+  }, [activeOrder]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -83,6 +97,30 @@ export default function HomeScreen() {
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    recordPassengerAppVisit().catch(() => {});
+
+    if (yearReviewCheckedRef.current) return;
+    yearReviewCheckedRef.current = true;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    AsyncStorage.getItem(PASSENGER_YEAR_REVIEW_SEEN_KEY)
+      .then((seen) => {
+        if (!mountedRef.current || seen === '1') return;
+        timer = setTimeout(() => {
+          if (!mountedRef.current || activeOrderRef.current) return;
+          AsyncStorage.setItem(PASSENGER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
+          setYearReviewVisible(true);
+        }, 700);
+      })
+      .catch(() => {});
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [user?.id]);
 
   const refreshOrders = useCallback(() => {
     listMyOrders('all')
@@ -332,6 +370,39 @@ export default function HomeScreen() {
         {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
         <WinterHolidayBanner />
 
+        {/* Festive Year-End Wrapped Entry Card */}
+        <TouchableOpacity
+          onPress={() => {
+            AsyncStorage.setItem(PASSENGER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
+            setYearReviewVisible(true);
+          }}
+          activeOpacity={0.88}
+          accessibilityRole="button"
+          style={styles.yearReviewWrap}
+        >
+          <LinearGradient
+            colors={['#071A3F', '#11336E', '#1E4FA0']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.yearReviewCard}
+          >
+            <View style={styles.yearReviewIcon}>
+              <MaterialCommunityIcons name="snowflake" size={22} color="#FDE68A" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.yearReviewTitle} numberOfLines={1}>
+                {t('yearReview.bannerCta')}
+              </Text>
+              <Text style={styles.yearReviewSub} numberOfLines={1}>
+                {t('yearReview.bannerSub')}
+              </Text>
+            </View>
+            <View style={styles.yearReviewArrow}>
+              <Icon name="arrowRight" size={16} color="#071A3F" />
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
+
         {/* The actual question, asked once */}
         <Text style={styles.sectionTitle}>{t('home.whereToGo')}</Text>
         <Text style={styles.sectionSubtitle}>{t('home.chooseService')}</Text>
@@ -399,6 +470,11 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
+
+      <YearInReviewModal
+        visible={yearReviewVisible}
+        onClose={() => setYearReviewVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -634,6 +710,47 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.small,
     color: colors.textMuted,
     marginTop: 1,
+  },
+  yearReviewWrap: {
+    borderRadius: radius.lg,
+    marginBottom: spacing.md,
+    overflow: 'hidden',
+  },
+  yearReviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.35)',
+    gap: 12,
+  },
+  yearReviewIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yearReviewTitle: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  yearReviewSub: {
+    ...typography.small,
+    color: '#DBEAFE',
+    marginTop: 1,
+  },
+  yearReviewArrow: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
 

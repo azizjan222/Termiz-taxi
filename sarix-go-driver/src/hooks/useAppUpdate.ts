@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import Constants from 'expo-constants';
 
 import { getDriverAppConfig, compareVersions } from '../api/appConfig';
+import { useOtaUpdateStore } from '../store/otaUpdate';
 
 const DEFAULT_DRIVER_PLAY_URL = 'https://play.google.com/store/apps/details?id=uz.sarixgo.driver';
 
@@ -21,15 +22,7 @@ export interface UseAppUpdateResult {
 }
 
 /**
- * Manages force-update and maintenance checks for the driver app.
- *
- * Key reliability guarantees:
- * 1. A failed or timed-out `/api/config` request (on initial launch or when `AppState`
- *    transitions back to `active`) NEVER locks a driver out mid-shift. Only an explicit
- *    server response with a higher `min_version` or `force_update: true` triggers the blocker.
- * 2. Re-checks automatically when the app returns to the foreground (`AppState === 'active'`),
- *    and exposes `recheckForceUpdate` / `recheckMaintenance` for manual retry buttons so
- *    drivers are never stuck if the admin lowers `min_version` or ends maintenance.
+ * Manages in-app OTA updates, force-update gates, and maintenance checks for the driver app.
  */
 export function useAppUpdate(enabled = true): UseAppUpdateResult {
   const [forceUpdate, setForceUpdate] = useState<ForceUpdateState>({ show: false, url: '' });
@@ -50,6 +43,9 @@ export function useAppUpdate(enabled = true): UseAppUpdateResult {
     needsUpdate: boolean;
     maintenanceDown: boolean;
   }> => {
+    // Check for in-app OTA update in parallel so drivers update inside the app without Play Market.
+    useOtaUpdateStore.getState().checkForUpdate({ manual: false, openModalIfAvailable: true }).catch(() => {});
+
     if (inFlightRef.current) {
       try {
         const res = await inFlightRef.current;
@@ -90,7 +86,6 @@ export function useAppUpdate(enabled = true): UseAppUpdateResult {
       const result = await promise;
       return { ok: true, ...result };
     } catch {
-      // Never lock a driver out on network or server errors during startup or AppState changes.
       return { ok: false, needsUpdate: false, maintenanceDown: false };
     } finally {
       inFlightRef.current = null;
@@ -103,13 +98,13 @@ export function useAppUpdate(enabled = true): UseAppUpdateResult {
   const checkAppUpdate = useCallback(async (): Promise<boolean> => {
     const res = await performCheck();
     if (!res.ok) {
-      // Do not block the driver when the config check fails due to connectivity.
       return true;
     }
     return !res.needsUpdate && !res.maintenanceDown;
   }, [performCheck]);
 
   const recheckForceUpdate = useCallback(async (): Promise<boolean> => {
+    await useOtaUpdateStore.getState().checkForUpdate({ manual: true, openModalIfAvailable: false });
     const res = await performCheck();
     if (!res.ok) return false;
     return !res.needsUpdate;

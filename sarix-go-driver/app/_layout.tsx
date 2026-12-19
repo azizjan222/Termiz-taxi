@@ -30,6 +30,7 @@ import {
 } from '../src/services/backgroundLocation';
 import { AnimatedSplash } from '../src/components/AnimatedSplash';
 import { ForceUpdateModal } from '../src/components/ForceUpdateModal';
+import { InAppUpdateModal } from '../src/components/InAppUpdateModal';
 import { MaintenanceModal } from '../src/components/MaintenanceModal';
 import { useAppUpdate } from '../src/hooks/useAppUpdate';
 import { CrashScreen } from '../src/components/CrashScreen';
@@ -351,6 +352,7 @@ export default function RootLayout() {
           visible={maintenance && !forceUpdate.show}
           onRetry={recheckMaintenance}
         />
+        <InAppUpdateModal suppressed={forceUpdate.show || maintenance} />
         <Stack
           screenOptions={{
             headerShown: false,

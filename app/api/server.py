@@ -18,6 +18,7 @@ from app.api import ratings as ratings_api
 from app.api import routes_api as routes_api
 from app.api import sos as sos_api
 from app.api import uploads as uploads_api
+from app.api import year_review as year_review_api
 from app.api.websocket import websocket_handler
 
 logger = logging.getLogger(__name__)
@@ -669,8 +670,10 @@ def create_app(bot=None) -> web.Application:
     app.router.add_get("/api/loyalty", promo_api.get_loyalty_info)
     app.router.add_get("/api/bonus/transactions", promo_api.get_bonus_transactions)
 
-    # Driver statistics
+    # Driver statistics & Year-in-review
     app.router.add_get("/api/driver/stats", driver_stats_api.driver_stats)
+    app.router.add_get("/api/driver/year-in-review", year_review_api.driver_year_in_review)
+    app.router.add_get("/api/user/year-in-review", year_review_api.passenger_year_in_review)
 
     # App config (version, features, force update)
     app.router.add_get("/api/config", app_config_api.get_app_config)

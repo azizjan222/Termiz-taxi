@@ -6,11 +6,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 
 import { Icon, IconText, type IconName } from '../src/components/Icon';
 import { changeLanguage, SUPPORTED_LANGUAGES, SupportedLanguage } from '../src/i18n';
 import { playNewOrderAlert } from '../src/services/notifications';
 import { useThemeStore, type ThemeMode } from '../src/store/theme';
+import { useOtaUpdateStore } from '../src/store/otaUpdate';
 import { typography, spacing, radius } from '../src/theme';
 
 export default function SettingsScreen() {
@@ -23,6 +25,10 @@ export default function SettingsScreen() {
   );
   const [testingSound, setTestingSound] = useState(false);
   const [soundTestState, setSoundTestState] = useState<'idle' | 'ok' | 'denied'>('idle');
+  const otaStatus = useOtaUpdateStore((s) => s.status);
+  const checkForUpdate = useOtaUpdateStore((s) => s.checkForUpdate);
+  const openUpdateModal = useOtaUpdateStore((s) => s.openModal);
+  const appVersion = Constants.expoConfig?.version || '1.0.59';
 
   const THEMES: { mode: ThemeMode; label: string; icon: IconName }[] = [
     { mode: 'auto', label: t('settings.themeAuto'), icon: 'themeAuto' },
@@ -183,6 +189,57 @@ export default function SettingsScreen() {
           )}
         </View>
 
+        {/* In-App Update Check */}
+        <IconText
+          name="refresh"
+          size={14}
+          color={colors.textSecondary}
+          textStyle={[styles.sectionTitle, { color: colors.textSecondary }]}
+        >
+          {t('inAppUpdate.settingsSection')}
+        </IconText>
+        <View style={[styles.card, { backgroundColor: colors.background }]}>
+          <TouchableOpacity
+            style={[styles.option, { borderBottomWidth: 0 }]}
+            onPress={() => {
+              if (otaStatus === 'available' || otaStatus === 'ready') {
+                openUpdateModal();
+              } else {
+                checkForUpdate({ manual: true, openModalIfAvailable: true });
+              }
+            }}
+            disabled={otaStatus === 'checking' || otaStatus === 'downloading'}
+            activeOpacity={0.75}
+          >
+            <Icon name="refresh" size={20} color={colors.primary} style={styles.optionFlag} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.optionLabel, { color: colors.text }]}>
+                {otaStatus === 'available'
+                  ? t('inAppUpdate.updateNow')
+                  : t('inAppUpdate.checkBtn')}
+              </Text>
+              <Text style={[styles.updateSub, { color: colors.textSecondary }]}>
+                {otaStatus === 'checking'
+                  ? t('inAppUpdate.checking')
+                  : otaStatus === 'upToDate'
+                    ? t('inAppUpdate.upToDate', { version: appVersion })
+                    : otaStatus === 'available'
+                      ? t('inAppUpdate.availableInline')
+                      : otaStatus === 'error'
+                        ? t('inAppUpdate.checkErrorInline')
+                        : t('inAppUpdate.currentVersion', { version: appVersion })}
+              </Text>
+            </View>
+            {otaStatus === 'checking' || otaStatus === 'downloading' ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : otaStatus === 'upToDate' ? (
+              <Icon name="check" size={18} color={colors.success} />
+            ) : (
+              <Icon name="chevronRight" size={18} color={colors.textMuted} />
+            )}
+          </TouchableOpacity>
+        </View>
+
         {/* Qo'llanma + Yordam / FAQ + Foydalanish shartlari — reference screens, grouped
             together at the bottom. */}
         <View style={[styles.card, { backgroundColor: colors.background, marginTop: spacing.lg }]}>
@@ -242,6 +299,7 @@ const styles = StyleSheet.create({
   },
   optionFlag: { fontSize: 24, marginRight: spacing.md, width: 32 },
   optionLabel: { flex: 1, ...typography.body },
+  updateSub: { ...typography.small, marginTop: 2 },
   bold: { fontWeight: '700' },
   check: { ...typography.h3, fontWeight: '700' },
   soundDesc: { ...typography.caption, marginBottom: spacing.md, lineHeight: 19 },
