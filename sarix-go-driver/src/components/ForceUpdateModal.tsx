@@ -33,6 +33,7 @@ export const ForceUpdateModal: React.FC<Props> = ({ visible, updateUrl, onRetry 
   const [checking, setChecking] = useState(false);
 
   const otaStatus = useOtaUpdateStore((s) => s.status);
+  const otaSource = useOtaUpdateStore((s) => s.source);
   const otaProgress = useOtaUpdateStore((s) => s.progress);
   const checkForUpdate = useOtaUpdateStore((s) => s.checkForUpdate);
   const downloadAndInstall = useOtaUpdateStore((s) => s.downloadAndInstall);
@@ -128,7 +129,11 @@ export const ForceUpdateModal: React.FC<Props> = ({ visible, updateUrl, onRetry 
             {canUpdateInApp ? (
               <TouchableOpacity
                 style={styles.primaryWrap}
-                onPress={isReady ? restartNow : downloadAndInstall}
+                onPress={
+                  isReady
+                    ? restartNow
+                    : () => downloadAndInstall({ immediate: otaSource === 'play' })
+                }
                 disabled={isDownloading}
                 activeOpacity={0.86}
               >

@@ -797,6 +797,7 @@ export default {
     updateNow: 'Update now',
     restartNow: 'Restart now',
     later: 'Later',
+    continueInBackground: 'Continue in background',
     settingsSection: 'App updates',
     checkBtn: 'Check for updates',
     checking: 'Checking...',

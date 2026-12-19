@@ -1,0 +1,4 @@
+-keep class uz.sarixgo.playupdates.** { *; }
+-keep class com.google.android.play.core.appupdate.** { *; }
+-keep class com.google.android.play.core.install.** { *; }
+-keep class com.google.android.play.core.common.** { *; }

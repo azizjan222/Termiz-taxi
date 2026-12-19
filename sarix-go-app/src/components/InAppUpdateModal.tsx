@@ -36,8 +36,11 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const status = useOtaUpdateStore((s) => s.status);
+  const source = useOtaUpdateStore((s) => s.source);
   const visible = useOtaUpdateStore((s) => s.visible);
   const progress = useOtaUpdateStore((s) => s.progress);
+  const bytesDownloaded = useOtaUpdateStore((s) => s.bytesDownloaded);
+  const totalBytesToDownload = useOtaUpdateStore((s) => s.totalBytesToDownload);
   const downloadAndInstall = useOtaUpdateStore((s) => s.downloadAndInstall);
   const restartNow = useOtaUpdateStore((s) => s.restartNow);
   const dismissModal = useOtaUpdateStore((s) => s.dismissModal);
@@ -107,6 +110,12 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
     outputRange: ['0%', '100%'],
   });
 
+  const canDismiss = !isDownloading || source === 'play';
+  const showSizeProgress = source === 'play' && totalBytesToDownload > 0;
+  const formattedSize = showSizeProgress
+    ? `${(bytesDownloaded / (1024 * 1024)).toFixed(1)} / ${(totalBytesToDownload / (1024 * 1024)).toFixed(1)} MB`
+    : null;
+
   return (
     <Modal
       visible={shouldShow}
@@ -114,14 +123,14 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
       animationType="fade"
       statusBarTranslucent
       onRequestClose={() => {
-        if (!isDownloading) dismissModal();
+        if (canDismiss) dismissModal();
       }}
     >
       <View style={styles.overlay}>
         <Pressable
           style={styles.backdrop}
           onPress={() => {
-            if (!isDownloading) dismissModal();
+            if (canDismiss) dismissModal();
           }}
         />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
@@ -186,7 +195,11 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
                 <View style={styles.progressTrack}>
                   <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
                 </View>
-                <Text style={styles.progressHint}>{t('inAppUpdate.keepOpenHint')}</Text>
+                <Text style={styles.progressHint}>
+                  {formattedSize
+                    ? `${formattedSize} • ${t('inAppUpdate.keepOpenHint')}`
+                    : t('inAppUpdate.keepOpenHint')}
+                </Text>
               </View>
             ) : (
               <View style={styles.highlights}>
@@ -233,7 +246,7 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
               <>
                 <TouchableOpacity
                   style={styles.primaryBtnWrap}
-                  onPress={downloadAndInstall}
+                  onPress={() => downloadAndInstall({ immediate: false })}
                   activeOpacity={0.88}
                   accessibilityRole="button"
                 >
@@ -263,6 +276,15 @@ export const InAppUpdateModal: React.FC<InAppUpdateModalProps> = ({ suppressed =
                   <Text style={styles.laterBtnText}>{t('inAppUpdate.later')}</Text>
                 </TouchableOpacity>
               </>
+            ) : source === 'play' ? (
+              <TouchableOpacity
+                style={styles.laterBtn}
+                onPress={dismissModal}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+              >
+                <Text style={styles.laterBtnText}>{t('inAppUpdate.continueInBackground')}</Text>
+              </TouchableOpacity>
             ) : null}
           </View>
         </View>

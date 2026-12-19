@@ -797,6 +797,7 @@ export default {
     updateNow: 'Обновить сейчас',
     restartNow: 'Перезапустить сейчас',
     later: 'Позже',
+    continueInBackground: 'Загрузить в фоне',
     settingsSection: 'Обновление приложения',
     checkBtn: 'Проверить обновления',
     checking: 'Проверка...',

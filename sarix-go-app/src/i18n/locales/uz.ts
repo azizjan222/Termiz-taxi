@@ -811,6 +811,7 @@ export default {
     updateNow: 'Hozir yangilash',
     restartNow: 'Qayta ishga tushirish',
     later: 'Keyinroq',
+    continueInBackground: 'Fonda yuklab olish',
     settingsSection: 'Ilova yangilanishi',
     checkBtn: 'Yangilanishni tekshirish',
     checking: 'Tekshirilmoqda...',

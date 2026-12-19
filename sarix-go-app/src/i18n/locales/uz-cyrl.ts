@@ -797,6 +797,7 @@ export default {
     updateNow: 'Ҳозир янгилаш',
     restartNow: 'Қайта ишга тушириш',
     later: 'Кейинроқ',
+    continueInBackground: 'Фонда юклаб олиш',
     settingsSection: 'Илова янгиланиши',
     checkBtn: 'Янгиланишни текшириш',
     checking: 'Текширилмоқда...',

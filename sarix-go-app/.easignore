@@ -27,5 +27,5 @@ web-build/
 .env.local
 *.jks
 *.keystore
-ios/
-android/
+/ios/
+/android/
