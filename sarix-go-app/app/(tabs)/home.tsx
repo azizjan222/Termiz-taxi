@@ -79,7 +79,6 @@ export default function HomeScreen() {
 
   const [unread, setUnread] = useState(0);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
-  const [recentRoutes, setRecentRoutes] = useState<Order[]>([]);
   const [yearReviewVisible, setYearReviewVisible] = useState(false);
   const locationPromptedRef = useRef(false);
   const yearReviewCheckedRef = useRef(false);
@@ -130,19 +129,6 @@ export default function HomeScreen() {
         const ongoing =
           orders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status)) || null;
         setActiveOrder(ongoing);
-
-        const seen = new Set<string>();
-        const uniqueRecent: Order[] = [];
-        for (const o of orders) {
-          if (o.service_type === 'parcel') continue;
-          if (!o.from_city || !o.to_city) continue;
-          const key = `${o.from_city.trim().toLowerCase()}->${o.to_city.trim().toLowerCase()}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          uniqueRecent.push(o);
-          if (uniqueRecent.length >= 3) break;
-        }
-        setRecentRoutes(uniqueRecent);
       })
       .catch(() => {});
   }, []);
@@ -195,24 +181,6 @@ export default function HomeScreen() {
     } else {
       router.push(`/order/${order.id}`);
     }
-  };
-
-  const repeatRecentRoute = (order: Order) => {
-    resetOrder();
-    setOrderField('serviceType', order.service_type === 'full_car' ? 'full_car' : 'taxi');
-    setOrderField('fromCity', order.from_city);
-    setOrderField('toCity', order.to_city);
-    if (order.from_address) setOrderField('fromAddress', order.from_address);
-    if (order.to_address) setOrderField('toAddress', order.to_address);
-    if (order.from_lat != null && order.from_lon != null) {
-      setOrderField('fromLat', order.from_lat);
-      setOrderField('fromLon', order.from_lon);
-    }
-    if (order.to_lat != null && order.to_lon != null) {
-      setOrderField('toLat', order.to_lat);
-      setOrderField('toLon', order.to_lon);
-    }
-    router.push('/new-order');
   };
 
   const startOrder = async (type: 'taxi' | 'parcel') => {
@@ -425,13 +393,11 @@ export default function HomeScreen() {
           tags: PARCEL_TAGS,
         })}
 
-        {/* Quick Repeat Recent Routes + Saved Addresses Shortcut */}
+        {/* Saved Addresses Shortcut */}
         <View style={styles.quickSection}>
           <View style={styles.quickHeaderRow}>
             <Text style={styles.quickSectionTitle}>
-              {recentRoutes.length > 0
-                ? t('home.recentRoutesTitle')
-                : t('profile.savedAddresses')}
+              {t('profile.savedAddresses')}
             </Text>
             <TouchableOpacity
               style={styles.savedShortcutBtn}
@@ -442,32 +408,6 @@ export default function HomeScreen() {
               <Text style={styles.savedShortcutText}>{t('home.savedAddressesShort')}</Text>
             </TouchableOpacity>
           </View>
-
-          {recentRoutes.length > 0 && (
-            <View style={styles.recentList}>
-              {recentRoutes.map((routeOrder) => (
-                <TouchableOpacity
-                  key={routeOrder.id}
-                  style={styles.recentCard}
-                  onPress={() => repeatRecentRoute(routeOrder)}
-                  activeOpacity={0.82}
-                >
-                  <View style={styles.recentIconWrap}>
-                    <Icon name="route" size={18} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.recentRouteText} numberOfLines={1}>
-                      {routeOrder.from_city} → {routeOrder.to_city}
-                    </Text>
-                    <Text style={styles.recentSubText} numberOfLines={1}>
-                      {t('home.repeatRouteHint')}
-                    </Text>
-                  </View>
-                  <Icon name="chevronRight" size={18} color={colors.textMuted} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
         </View>
       </ScrollView>
 
@@ -678,38 +618,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.small,
     color: colors.primary,
     fontWeight: '700',
-  },
-  recentList: {
-    gap: 8,
-  },
-  recentCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: 16,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 10,
-  },
-  recentIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.accentSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recentRouteText: {
-    ...typography.bodyBold,
-    color: colors.text,
-    fontSize: 14,
-  },
-  recentSubText: {
-    ...typography.small,
-    color: colors.textMuted,
-    marginTop: 1,
   },
   yearReviewWrap: {
     borderRadius: radius.lg,

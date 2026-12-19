@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl,
-  TouchableOpacity, Alert, Switch, Modal, Linking, AppState,
+  TouchableOpacity, Alert, Switch, Modal, Linking, AppState, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -26,6 +26,7 @@ import { useThemeStore } from '../../src/store/theme';
 import { isAppForeground } from '../../src/utils/appForeground';
 import { Icon, IconText, type IconName } from '../../src/components/Icon';
 import {
+  buildNavCandidates,
   derivePickup,
   formatDistance,
   haversineMeters,
@@ -605,6 +606,26 @@ export default function OrdersScreen() {
   const getServiceLabel = (type: string) =>
     t(type === 'parcel' ? 'more.parcelLabel' : type === 'full_car' ? 'more.fullCarLabel' : 'more.taxi');
 
+  const openPickupOnMap = async (coords: Coords) => {
+    const candidates = buildNavCandidates(
+      coords.lat,
+      coords.lon,
+      Platform.OS === 'ios' ? 'ios' : 'android'
+    );
+    for (const url of candidates) {
+      try {
+        const ok = await Linking.canOpenURL(url);
+        if (ok) {
+          await Linking.openURL(url);
+          return;
+        }
+      } catch {}
+    }
+    Linking.openURL(
+      `https://yandex.com/maps/?pt=${coords.lon},${coords.lat}&z=16&l=map`
+    ).catch(() => {});
+  };
+
   const renderOrder = ({ item }: { item: DriverOrder }) => {
     const onFreeTrial = !!driver?.has_active_subscription;
     const insufficientBalance =
@@ -694,6 +715,22 @@ export default function OrdersScreen() {
                 📍 {t('order.landmarkLabel')}: {item.landmark}
               </Text>
             </View>
+          )}
+          {pickupCoords && (
+            <TouchableOpacity
+              style={styles.pickupLocBtn}
+              onPress={() => openPickupOnMap(pickupCoords)}
+              activeOpacity={0.82}
+              accessibilityRole="button"
+              accessibilityLabel={t('more.navPickupPassenger')}
+            >
+              <Icon name="location" size={14} color={colors.success} />
+              <Text style={styles.pickupLocBtnText} numberOfLines={1}>
+                {t('more.navPickupPassenger')}
+                {pickupDistance ? ` · ${pickupDistance}` : ''}
+              </Text>
+              <Icon name="chevronRight" size={14} color={colors.success} />
+            </TouchableOpacity>
           )}
         </View>
 
@@ -1510,6 +1547,25 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   routeText: { ...typography.bodyBold, color: colors.text },
   routeSub: { ...typography.small, color: colors.textMuted },
+  pickupLocBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    marginTop: 8,
+    marginLeft: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: colors.successLight,
+    borderWidth: 1,
+    borderColor: colors.success,
+  },
+  pickupLocBtnText: {
+    ...typography.small,
+    color: colors.success,
+    fontWeight: '700',
+  },
   cardInfo: {
     backgroundColor: colors.surface,
     padding: spacing.md,

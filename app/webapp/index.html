@@ -376,70 +376,140 @@
       gap: 6px;
     }
 
-    /* Recent Routes Quick Repeat */
-    .recent-wrap {
-      margin-bottom: 12px;
+    /* GPS Location Sharing Card */
+    .loc-card {
+      margin-top: 10px;
     }
-    .recent-label {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-      padding-left: 2px;
-    }
-    .recent-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
-    }
-    @media (min-width: 480px) {
-      .recent-grid.two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    .recent-btn {
+    .loc-btn {
       width: 100%;
       min-width: 0;
-      min-height: 48px;
+      min-height: 52px;
       padding: 10px 12px;
       border-radius: var(--radius-md);
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
+      border: 1.5px dashed var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
       font-family: var(--font-sans);
       cursor: pointer;
       display: flex;
       align-items: center;
       gap: 10px;
       text-align: left;
-      transition: border-color 0.15s ease, transform 0.12s ease;
+      transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
     }
-    .recent-btn:active { transform: scale(0.985); }
-    .recent-btn:hover { border-color: var(--accent); }
-    .recent-ico {
-      width: 32px;
-      height: 32px;
+    .loc-btn:active { transform: scale(0.985); }
+    .loc-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+    .loc-btn-ico {
+      width: 34px;
+      height: 34px;
       border-radius: 10px;
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--accent);
+      color: #FFFFFF;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
     }
-    .recent-text {
+    .loc-btn-text {
       min-width: 0;
       flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
     }
-    .recent-route {
+    .loc-btn-title {
       font-size: 13.5px;
-      font-weight: 700;
-      color: var(--text);
+      font-weight: 800;
+      color: var(--accent-ink);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .recent-sub {
+    .loc-btn-sub {
       font-size: 11.5px;
-      color: var(--text-muted);
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .loc-attached {
+      width: 100%;
+      min-width: 0;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1.5px solid var(--accent);
+      background: var(--accent-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .loc-attached-info {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+    .loc-pin-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22);
+      flex-shrink: 0;
+    }
+    .loc-attached-text {
+      min-width: 0;
+      flex: 1;
+    }
+    .loc-attached-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--accent-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .loc-coords {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+    .loc-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .loc-mini-btn {
+      min-height: 34px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--accent);
+      background: var(--surface);
+      color: var(--accent-ink);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .loc-clear-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: 18px;
+      line-height: 1;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     /* Section Headings */
@@ -726,13 +796,6 @@
       text-overflow: ellipsis;
     }
 
-    .radar-front-note {
-      margin-top: 8px;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--success);
-      text-align: center;
-    }
 
     /* Departure Time Wrapped Grid (No horizontal blowout) */
     .time-grid {
@@ -868,47 +931,6 @@
       flex-shrink: 0;
     }
 
-    /* Bonus Switch Row */
-    .bonus-row {
-      margin-top: 12px;
-      padding: 12px 14px;
-      border-radius: var(--radius-md);
-      border: 1px solid var(--border);
-      background: var(--bg);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .bonus-row.active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-    }
-    .switch-btn {
-      position: relative;
-      width: 46px;
-      height: 26px;
-      border-radius: 999px;
-      border: 0;
-      background: var(--border);
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background 0.18s ease;
-    }
-    .switch-btn::after {
-      content: '';
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #FFFFFF;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-      transition: transform 0.18s ease;
-    }
-    .switch-btn.on { background: var(--accent); }
-    .switch-btn.on::after { transform: translateX(20px); }
 
     /* Form Inputs */
     .field-label {
@@ -1471,12 +1493,6 @@
       <!-- Live Active Order / Searching Banner (Pinned at top whenever active) -->
       <div id="activeBannerWrap" class="hidden"></div>
 
-      <!-- Quick-Repeat Recent Routes (from real user history) -->
-      <div id="recentRoutesWrap" class="recent-wrap hidden">
-        <div class="recent-label" data-i18n="recentRoutesTitle"></div>
-        <div class="recent-grid" id="recentRoutesGrid"></div>
-      </div>
-
       <div class="split-grid">
         <div class="card">
           <!-- 3-Mode Service Selector -->
@@ -1521,6 +1537,32 @@
             </div>
           </div>
 
+          <!-- GPS Location Sharing (Opens in Sarix Driver Map & Yandex Maps) -->
+          <div class="loc-card" id="locCard">
+            <button type="button" class="loc-btn" id="shareLocBtn">
+              <span class="loc-btn-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/></svg>
+              </span>
+              <span class="loc-btn-text">
+                <span class="loc-btn-title" id="shareLocTitle" data-i18n="shareLocBtn"></span>
+                <span class="loc-btn-sub" id="shareLocSub" data-i18n="shareLocSub"></span>
+              </span>
+            </button>
+            <div class="loc-attached hidden" id="locAttachedBar">
+              <div class="loc-attached-info">
+                <span class="loc-pin-dot" aria-hidden="true"></span>
+                <div class="loc-attached-text">
+                  <div class="loc-attached-title" data-i18n="locAttachedTitle"></div>
+                  <div class="loc-coords mono" id="locCoordsText"></div>
+                </div>
+              </div>
+              <div class="loc-actions">
+                <button type="button" class="loc-mini-btn" id="previewLocBtn" data-i18n="openOnMap"></button>
+                <button type="button" class="loc-clear-btn" id="clearLocBtn" aria-label="Clear location">×</button>
+              </div>
+            </div>
+          </div>
+
           <!-- Live Pitak Radar (Zero-Overflow 3-Column Metrics) -->
           <div class="radar-card" id="pitakRadar">
             <div class="radar-head">
@@ -1541,7 +1583,6 @@
                 <div class="radar-lbl" data-i18n="radarSeatsShort"></div>
               </div>
             </div>
-            <div class="radar-front-note hidden" id="radarFrontNote"></div>
           </div>
 
           <!-- Departure Time (Sarix Go order step 1) -->
@@ -1616,10 +1657,6 @@
             </div>
 
             <div class="two-col-grid mt-10">
-              <button type="button" class="choice-btn" id="optFrontSeat">
-                <span class="choice-btn-text" data-i18n="optFrontSeat"></span>
-                <span class="choice-check" id="optFrontSeatMark"></span>
-              </button>
               <button type="button" class="choice-btn" id="optFemale">
                 <span class="choice-btn-text" data-i18n="optFemale"></span>
                 <span class="choice-check" id="optFemaleMark"></span>
@@ -1628,20 +1665,11 @@
                 <span class="choice-btn-text" data-i18n="optRack"></span>
                 <span class="choice-check" id="optRackMark"></span>
               </button>
-              <button type="button" class="choice-btn" id="openExtrasBtn">
-                <span class="choice-btn-text" id="extrasBtnText"></span>
-                <span class="choice-check" aria-hidden="true">›</span>
-              </button>
             </div>
-          </div>
-
-          <!-- Bonus Wallet Redemption Toggle (shown when user has bonus > 0) -->
-          <div id="bonusToggleRow" class="bonus-row hidden">
-            <div style="min-width:0;flex:1;">
-              <div style="font-size:13.5px;font-weight:700;color:var(--text);" data-i18n="useBonusTitle"></div>
-              <div style="font-size:12px;color:var(--text-muted);" id="useBonusHint"></div>
-            </div>
-            <button type="button" class="switch-btn" id="useBonusSwitch" role="switch" aria-checked="false" aria-label="Use bonus"></button>
+            <button type="button" class="choice-btn mt-10" id="openExtrasBtn" style="width:100%;">
+              <span class="choice-btn-text" id="extrasBtnText"></span>
+              <span class="choice-check" aria-hidden="true">›</span>
+            </button>
           </div>
 
           <!-- Parcel Details (Parcel mode only) -->
@@ -1923,21 +1951,27 @@
           navAdmin: 'Admin',
           greetingHello: 'Salom,',
           greetingSub: 'Qayerga boramiz? 1 bosishda mashina chaqiring',
-          recentRoutesTitle: 'So‘nggi yo‘nalishlaringiz',
-          repeatRouteHint: '1 bosishda tanlash',
           svcTaxi: 'Taksi',
           svcFullCar: 'Bo‘sh mashina',
           svcParcel: 'Pochta',
           fromLabel: 'Qayerdan',
           toLabel: 'Qayerga',
           addAddressHint: 'Aniq manzil kiritish uchun «Qo‘shimcha»ga kiring',
+          shareLocBtn: 'Lokatsiyani yuborish',
+          shareLocSub: 'Haydovchi aniq joyingizni ilovada xaritada ko‘radi',
+          locDetecting: 'Lokatsiya aniqlanmoqda...',
+          locAttachedTitle: 'Lokatsiya biriktirildi',
+          locShortBadge: 'Lokatsiya 📍',
+          openOnMap: 'Xaritada ochish',
+          locSuccess: 'Joylashuvingiz buyurtmaga biriktirildi',
+          locErrDenied: 'GPS ruxsati berilmadi. Telefonda lokatsiyani yoqing.',
+          locErrUnsupported: 'Ushbu qurilmada GPS aniqlanmadi',
           citySearchPh: 'Shaharni qidirish...',
           perPersonShort: '1 kishi',
           radarTitle: 'Jonli Pitak Radari',
           radarDriversShort: 'Onlayn',
           radarFillingShort: 'To‘layotgan',
           radarSeatsShort: 'Bo‘sh o‘rin',
-          radarFrontOpen: 'Old o‘rindiq bo‘sh mashina mavjud',
           seatsLabel: 'Yo‘lovchilar soni',
           paymentMethodLabel: 'To‘lov usuli',
           payCash: 'Naqd pul',
@@ -1945,7 +1979,6 @@
           optionsLabel: 'Olish joyi va qulayliklar',
           pickupDoor: 'Manzildan',
           pickupPitak: 'Pitakdan',
-          optFrontSeat: 'Old o‘rindiq',
           optFemale: 'Salonda ayol bor',
           optRack: 'Yukxona (bagaj)',
           extrasBtn: 'Qo‘shimcha',
@@ -1959,8 +1992,6 @@
           promoApplyBtn: 'Tekshirish',
           promoApplied: 'Promokod faol',
           saveDone: 'Saqlash',
-          useBonusTitle: 'Bonusdan foydalanish',
-          useBonusHintPrefix: 'Hisobingizda:',
           departureLabel: 'Jo‘nash vaqti',
           timeNow: 'Hozir',
           time30m: '30 daqiqada',
@@ -2080,21 +2111,27 @@
           navAdmin: 'Админ',
           greetingHello: 'Салом,',
           greetingSub: 'Қаерга борамиз? 1 босишда машина чақиринг',
-          recentRoutesTitle: 'Сўнгги йўналишларингиз',
-          repeatRouteHint: '1 босишда танлаш',
           svcTaxi: 'Такси',
           svcFullCar: 'Бўш машина',
           svcParcel: 'Почта',
           fromLabel: 'Қаердан',
           toLabel: 'Қаерга',
           addAddressHint: 'Аниқ манзил учун «Қўшимча» бўлимига киринг',
+          shareLocBtn: 'Локацияни юбориш',
+          shareLocSub: 'Ҳайдовчи аниқ жойингизни иловада харитада кўради',
+          locDetecting: 'Локация аниқланмоқда...',
+          locAttachedTitle: 'Локация бириктирилди',
+          locShortBadge: 'Локация 📍',
+          openOnMap: 'Харитада очиш',
+          locSuccess: 'Жойлашувингиз буюртмага бириктирилди',
+          locErrDenied: 'GPS рухсати берилмади. Телефонда локацияни ёқинг.',
+          locErrUnsupported: 'Ушбу қурилмада GPS аниқланмади',
           citySearchPh: 'Шаҳарни қидириш...',
           perPersonShort: '1 киши',
           radarTitle: 'Жонли Питак Радари',
           radarDriversShort: 'Онлайн',
           radarFillingShort: 'Тўлаётган',
           radarSeatsShort: 'Бўш ўрин',
-          radarFrontOpen: 'Олд ўриндиқ бўш машина мавжуд',
           seatsLabel: 'Йўловчилар сони',
           paymentMethodLabel: 'Тўлов усули',
           payCash: 'Нақд пул',
@@ -2102,7 +2139,6 @@
           optionsLabel: 'Олиш жойи ва қулайликлар',
           pickupDoor: 'Манзилдан',
           pickupPitak: 'Питакдан',
-          optFrontSeat: 'Олд ўриндиқ',
           optFemale: 'Салонда аёл бор',
           optRack: 'Юкхона (багаж)',
           extrasBtn: 'Қўшимча',
@@ -2116,8 +2152,6 @@
           promoApplyBtn: 'Текшириш',
           promoApplied: 'Промокод фаол',
           saveDone: 'Сақлаш',
-          useBonusTitle: 'Бонусдан фойдаланиш',
-          useBonusHintPrefix: 'Ҳисобингизда:',
           departureLabel: 'Жўнаш вақти',
           timeNow: 'Ҳозир',
           time30m: '30 дақиқада',
@@ -2237,21 +2271,27 @@
           navAdmin: 'Админ',
           greetingHello: 'Привет,',
           greetingSub: 'Куда поедем? Закажите машину в одно касание',
-          recentRoutesTitle: 'Недавние маршруты',
-          repeatRouteHint: 'Повторить в 1 нажатие',
           svcTaxi: 'Такси',
           svcFullCar: 'Вся машина',
           svcParcel: 'Посылка',
           fromLabel: 'Откуда',
           toLabel: 'Куда',
           addAddressHint: 'Укажите точный адрес в разделе «Ещё»',
+          shareLocBtn: 'Отправить локацию',
+          shareLocSub: 'Водитель откроет вашу точку на карте в приложении',
+          locDetecting: 'Определяем локацию...',
+          locAttachedTitle: 'Локация прикреплена',
+          locShortBadge: 'Локация 📍',
+          openOnMap: 'На карте',
+          locSuccess: 'Геолокация прикреплена к заказу',
+          locErrDenied: 'Нет доступа к GPS. Включите геолокацию на телефоне.',
+          locErrUnsupported: 'Геолокация недоступна на этом устройстве',
           citySearchPh: 'Поиск города...',
           perPersonShort: '1 место',
           radarTitle: 'Живой радар стоянки',
           radarDriversShort: 'Онлайн',
           radarFillingShort: 'В наборе',
           radarSeatsShort: 'Мест',
-          radarFrontOpen: 'Есть машина со свободным передним местом',
           seatsLabel: 'Пассажиры',
           paymentMethodLabel: 'Способ оплаты',
           payCash: 'Наличные',
@@ -2259,7 +2299,6 @@
           optionsLabel: 'Подача и пожелания',
           pickupDoor: 'От адреса',
           pickupPitak: 'Со стоянки',
-          optFrontSeat: 'Переднее место',
           optFemale: 'Женщина в салоне',
           optRack: 'Багажник',
           extrasBtn: 'Ещё',
@@ -2273,8 +2312,6 @@
           promoApplyBtn: 'Применить',
           promoApplied: 'Промокод активен',
           saveDone: 'Готово',
-          useBonusTitle: 'Списать бонусы',
-          useBonusHintPrefix: 'На балансе:',
           departureLabel: 'Время выезда',
           timeNow: 'Сейчас',
           time30m: 'Через 30 мин',
@@ -2394,21 +2431,27 @@
           navAdmin: 'Admin',
           greetingHello: 'Hi,',
           greetingSub: 'Where to? Book an intercity car in one tap',
-          recentRoutesTitle: 'Recent routes',
-          repeatRouteHint: 'Tap to repeat',
           svcTaxi: 'Taxi',
           svcFullCar: 'Full Car',
           svcParcel: 'Parcel',
           fromLabel: 'From',
           toLabel: 'To',
           addAddressHint: 'Add exact address in Extras',
+          shareLocBtn: 'Share location',
+          shareLocSub: 'Driver opens your exact pin in the app map',
+          locDetecting: 'Detecting location...',
+          locAttachedTitle: 'Location attached',
+          locShortBadge: 'Location 📍',
+          openOnMap: 'Open map',
+          locSuccess: 'Location attached to your order',
+          locErrDenied: 'Location permission denied. Please enable GPS.',
+          locErrUnsupported: 'Location is unavailable on this device',
           citySearchPh: 'Search city...',
           perPersonShort: 'per seat',
           radarTitle: 'Live Stand Radar',
           radarDriversShort: 'Online',
           radarFillingShort: 'Filling',
           radarSeatsShort: 'Free seats',
-          radarFrontOpen: 'Car with open front seat available',
           seatsLabel: 'Passengers',
           paymentMethodLabel: 'Payment method',
           payCash: 'Cash',
@@ -2416,7 +2459,6 @@
           optionsLabel: 'Pickup & preferences',
           pickupDoor: 'Door pickup',
           pickupPitak: 'From stand',
-          optFrontSeat: 'Front seat',
           optFemale: 'Female in car',
           optRack: 'Roof rack',
           extrasBtn: 'Extras',
@@ -2430,8 +2472,6 @@
           promoApplyBtn: 'Apply',
           promoApplied: 'Promo active',
           saveDone: 'Done',
-          useBonusTitle: 'Use bonus balance',
-          useBonusHintPrefix: 'Available:',
           departureLabel: 'Departure time',
           timeNow: 'Now',
           time30m: 'In 30 min',
@@ -2566,13 +2606,14 @@
           person_count: 1,
           pickup_type: 'door',
           payment_method: 'cash',
-          front_seat: false,
           female_only: false,
           has_roof_rack: false,
           departure_time: 'Hozir',
-          use_bonus: false,
           parcel_payer: 'sender',
           from_address: '',
+          from_lat: null,
+          from_lon: null,
+          locating: false,
           landmark: '',
           note: '',
           other_name: '',
@@ -2844,8 +2885,6 @@
         document.getElementById('payerRecipientCheck').textContent = b.parcel_payer === 'recipient' ? '✓' : '';
 
         // Comfort toggles & Extras counter
-        document.getElementById('optFrontSeat').classList.toggle('active', b.front_seat);
-        document.getElementById('optFrontSeatMark').textContent = b.front_seat ? '✓' : '';
         document.getElementById('optFemale').classList.toggle('active', b.female_only);
         document.getElementById('optFemaleMark').textContent = b.female_only ? '✓' : '';
         document.getElementById('optRack').classList.toggle('active', b.has_roof_rack);
@@ -2856,17 +2895,16 @@
         document.getElementById('extrasBtnText').textContent =
           extCnt > 0 ? `${t('extrasBtn')} (${extCnt})` : t('extrasBtn');
 
-        // Bonus toggle visibility
-        const bonusBal = state.user ? Number(state.user.bonus_balance || 0) : 0;
-        const showBonus = !isParcel && bonusBal > 0;
-        const bonusRow = document.getElementById('bonusToggleRow');
-        bonusRow.classList.toggle('hidden', !showBonus);
-        bonusRow.classList.toggle('active', showBonus && b.use_bonus);
-        if (showBonus) {
-          document.getElementById('useBonusHint').textContent = `${t('useBonusHintPrefix')} ${fmtMoney(bonusBal)} ${t('currency')}`;
-          const sw = document.getElementById('useBonusSwitch');
-          sw.classList.toggle('on', b.use_bonus);
-          sw.setAttribute('aria-checked', b.use_bonus ? 'true' : 'false');
+        // GPS location bar
+        const hasLoc = typeof b.from_lat === 'number' && typeof b.from_lon === 'number' && Number.isFinite(b.from_lat) && Number.isFinite(b.from_lon);
+        const shareBtn = document.getElementById('shareLocBtn');
+        const attachedBar = document.getElementById('locAttachedBar');
+        shareBtn.classList.toggle('hidden', hasLoc);
+        attachedBar.classList.toggle('hidden', !hasLoc);
+        shareBtn.disabled = Boolean(b.locating);
+        document.getElementById('shareLocTitle').textContent = b.locating ? t('locDetecting') : t('shareLocBtn');
+        if (hasLoc) {
+          document.getElementById('locCoordsText').textContent = `${b.from_lat.toFixed(5)}, ${b.from_lon.toFixed(5)}`;
         }
 
         // Order Summary & Price
@@ -2909,6 +2947,10 @@
                 : Number(route.price_per_person || 0) * Number(b.person_count || 1);
             priceText = `${fmtMoney(rawPrice)} ${t('currency')}`;
           }
+        }
+
+        if (typeof b.from_lat === 'number' && typeof b.from_lon === 'number' && Number.isFinite(b.from_lat) && Number.isFinite(b.from_lon)) {
+          parts.push(t('locShortBadge'));
         }
 
         fareEl.textContent = priceText;
@@ -3083,6 +3125,109 @@
         }
       }
 
+      function openMapUrl(lat, lon) {
+        const la = Number(lat);
+        const lo = Number(lon);
+        if (!Number.isFinite(la) || !Number.isFinite(lo)) return;
+        const url = `https://yandex.com/maps/?pt=${lo},${la}&z=16&l=map`;
+        try {
+          if (tg && typeof tg.openLink === 'function') {
+            tg.openLink(url);
+            return;
+          }
+        } catch {}
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+
+      function requestLocation() {
+        if (state.booking.locating) return;
+        state.booking.locating = true;
+        syncBookingUI();
+
+        const finishOk = (lat, lon) => {
+          state.booking.locating = false;
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+            syncBookingUI();
+            showToast(t('locErrDenied'));
+            haptic('error');
+            return;
+          }
+          state.booking.from_lat = Number(lat.toFixed(6));
+          state.booking.from_lon = Number(lon.toFixed(6));
+          syncBookingUI();
+          haptic('success');
+          showToast(t('locSuccess'));
+        };
+
+        const runBrowserGeo = () => {
+          if (!navigator.geolocation) {
+            state.booking.locating = false;
+            syncBookingUI();
+            showToast(t('locErrUnsupported'));
+            haptic('error');
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => finishOk(pos.coords.latitude, pos.coords.longitude),
+            () => {
+              state.booking.locating = false;
+              syncBookingUI();
+              showToast(t('locErrDenied'));
+              haptic('error');
+            },
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
+          );
+        };
+
+        // Prefer Telegram Bot API 8.0+ LocationManager when available, fall back to HTML5 GPS
+        try {
+          const lm = tg && tg.LocationManager;
+          if (lm && typeof lm.init === 'function' && typeof lm.getLocation === 'function') {
+            let settled = false;
+            const guard = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                runBrowserGeo();
+              }
+            }, 6000);
+            const fetchFromLm = () => {
+              if (!lm.isLocationAvailable) {
+                if (!settled) {
+                  settled = true;
+                  clearTimeout(guard);
+                  runBrowserGeo();
+                }
+                return;
+              }
+              lm.getLocation((data) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(guard);
+                if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+                  finishOk(data.latitude, data.longitude);
+                } else {
+                  runBrowserGeo();
+                }
+              });
+            };
+            if (lm.isInited) {
+              fetchFromLm();
+            } else {
+              lm.init(fetchFromLm);
+            }
+            return;
+          }
+        } catch {}
+
+        runBrowserGeo();
+      }
+
       async function loadPitakRadar() {
         const from = state.booking.from_city;
         const to = state.booking.to_city;
@@ -3090,10 +3235,8 @@
         const dEl = document.getElementById('radarDriversVal');
         const fEl = document.getElementById('radarFillingVal');
         const sEl = document.getElementById('radarSeatsVal');
-        const frontEl = document.getElementById('radarFrontNote');
         if (!from || !to || from === to) {
           dEl.textContent = fEl.textContent = sEl.textContent = '—';
-          frontEl.classList.add('hidden');
           return;
         }
         try {
@@ -3103,15 +3246,8 @@
           dEl.textContent = String(data.online_drivers ?? 0);
           fEl.textContent = String(data.filling_cars ?? 0);
           sEl.textContent = String(data.free_seats_in_filling_cars ?? 0);
-          if (data.front_seat_available) {
-            frontEl.textContent = t('radarFrontOpen');
-            frontEl.classList.remove('hidden');
-          } else {
-            frontEl.classList.add('hidden');
-          }
         } catch {
           dEl.textContent = fEl.textContent = sEl.textContent = '—';
-          frontEl.classList.add('hidden');
         }
       }
 
@@ -3164,6 +3300,9 @@
         if (active.driver && active.driver.phone && ['accepted', 'in_progress'].includes(active.status)) {
           acts.push(`<a class="btn-solid-white" href="tel:${esc(active.driver.phone)}">${esc(t('callDriver'))}</a>`);
         }
+        if (active.from_lat != null && active.from_lon != null) {
+          acts.push(`<button type="button" class="btn-ghost-white" data-open-map="${esc(active.from_lat)},${esc(active.from_lon)}">${esc(t('openOnMap'))}</button>`);
+        }
         if (['new', 'accepted'].includes(active.status)) {
           acts.push(`<button type="button" class="btn-ghost-white" data-cancel-order="${esc(active.id)}">${esc(t('cancelOrder'))}</button>`);
         }
@@ -3189,42 +3328,6 @@
         wrap.classList.remove('hidden');
       }
 
-      function renderRecentRoutes() {
-        const wrap = document.getElementById('recentRoutesWrap');
-        const grid = document.getElementById('recentRoutesGrid');
-        const seen = new Set();
-        const unique = [];
-        for (const o of state.myOrders) {
-          if (o.service_type === 'parcel' || !o.from_city || !o.to_city) continue;
-          const k = `${o.from_city.toLowerCase()}->${o.to_city.toLowerCase()}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          unique.push(o);
-          if (unique.length >= 2) break;
-        }
-        if (!unique.length) {
-          wrap.classList.add('hidden');
-          return;
-        }
-        grid.className = unique.length === 2 ? 'recent-grid two-cols' : 'recent-grid';
-        grid.innerHTML = unique
-          .map(
-            (o) => `
-            <button type="button" class="recent-btn" data-repeat-from="${esc(o.from_city)}" data-repeat-to="${esc(o.to_city)}" data-repeat-addr="${esc(o.from_address || '')}">
-              <span class="recent-ico" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-              </span>
-              <span class="recent-text">
-                <div class="recent-route">${esc(o.from_city)} → ${esc(o.to_city)}</div>
-                <div class="recent-sub">${esc(t('repeatRouteHint'))}</div>
-              </span>
-            </button>
-          `
-          )
-          .join('');
-        wrap.classList.remove('hidden');
-      }
-
       function renderOrderCardHtml(o, showCancel) {
         const statusKey = `status_${o.status}`;
         const statusLabel = t(statusKey);
@@ -3245,6 +3348,9 @@
         const actions = [];
         if (o.driver && o.driver.phone && ['accepted', 'in_progress'].includes(o.status)) {
           actions.push(`<a class="btn-success" href="tel:${esc(o.driver.phone)}">${esc(t('callDriver'))}</a>`);
+        }
+        if (o.from_lat != null && o.from_lon != null) {
+          actions.push(`<button type="button" class="btn-secondary" data-open-map="${esc(o.from_lat)},${esc(o.from_lon)}">${esc(t('openOnMap'))}</button>`);
         }
         if (showCancel && ['new', 'accepted'].includes(o.status)) {
           actions.push(`<button type="button" class="btn-danger" data-cancel-order="${esc(o.id)}">${esc(t('cancelOrder'))}</button>`);
@@ -3279,7 +3385,6 @@
       function renderMyOrders() {
         const active = state.myOrders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status));
         renderActiveBanner(active);
-        renderRecentRoutes();
 
         const activeBody = document.getElementById('activeOrderBody');
         if (active) {
@@ -3346,15 +3451,15 @@
             to_city: b.to_city,
             person_count: b.service_type === 'full_car' ? 4 : b.service_type === 'taxi' ? b.person_count : 1,
             pickup_type: b.pickup_type,
-            front_seat: b.front_seat,
             female_only: b.female_only,
             has_roof_rack: b.has_roof_rack,
             departure_time: b.departure_time,
             from_address: b.from_address.trim() || undefined,
+            from_lat: typeof b.from_lat === 'number' && Number.isFinite(b.from_lat) ? b.from_lat : undefined,
+            from_lon: typeof b.from_lon === 'number' && Number.isFinite(b.from_lon) ? b.from_lon : undefined,
             landmark: b.landmark.trim() || undefined,
             note: finalNote || undefined,
             promo_code: b.promo_code.trim() || undefined,
-            use_bonus: b.service_type !== 'parcel' && b.use_bonus && Number((state.user && state.user.bonus_balance) || 0) > 0 ? true : undefined,
           };
 
           if (b.service_type === 'parcel') {
@@ -3707,7 +3812,14 @@
                       <div class="status-text status-${esc(o.status)}" style="font-size:12px;">${esc(t(`status_${o.status}`))}</div>
                     </div>
                   </div>
-                  ${o.passenger_phone ? `<div class="row-actions"><a class="btn-secondary" href="tel:${esc(o.passenger_phone)}">${esc(t('callDriver'))}</a></div>` : ''}
+                  ${
+                    o.passenger_phone || (o.from_lat != null && o.from_lon != null)
+                      ? `<div class="row-actions">
+                           ${o.passenger_phone ? `<a class="btn-secondary" href="tel:${esc(o.passenger_phone)}">${esc(t('callDriver'))}</a>` : ''}
+                           ${o.from_lat != null && o.from_lon != null ? `<button type="button" class="btn-secondary" data-open-map="${esc(o.from_lat)},${esc(o.from_lon)}">${esc(t('openOnMap'))}</button>` : ''}
+                         </div>`
+                      : ''
+                  }
                 </div>
               `;
             })
@@ -3847,13 +3959,21 @@
             syncBookingUI();
           });
         };
-        bindToggle('optFrontSeat', 'front_seat');
         bindToggle('optFemale', 'female_only');
         bindToggle('optRack', 'has_roof_rack');
 
-        // Bonus switch
-        document.getElementById('useBonusSwitch').addEventListener('click', () => {
-          state.booking.use_bonus = !state.booking.use_bonus;
+        // GPS location sharing
+        document.getElementById('shareLocBtn').addEventListener('click', () => {
+          haptic('light');
+          requestLocation();
+        });
+        document.getElementById('previewLocBtn').addEventListener('click', () => {
+          haptic('light');
+          openMapUrl(state.booking.from_lat, state.booking.from_lon);
+        });
+        document.getElementById('clearLocBtn').addEventListener('click', () => {
+          state.booking.from_lat = null;
+          state.booking.from_lon = null;
           haptic('light');
           syncBookingUI();
         });
@@ -3879,16 +3999,13 @@
 
         // Delegated click handlers inside mainRoot
         document.getElementById('mainRoot').addEventListener('click', (e) => {
-          const repeatBtn = e.target.closest('[data-repeat-from]');
-          if (repeatBtn) {
-            state.booking.service_type = 'taxi';
-            state.booking.from_city = repeatBtn.getAttribute('data-repeat-from');
-            state.booking.to_city = repeatBtn.getAttribute('data-repeat-to');
-            const addr = repeatBtn.getAttribute('data-repeat-addr');
-            if (addr) state.booking.from_address = addr;
-            haptic('light');
-            syncBookingUI();
-            loadPitakRadar();
+          const mapBtn = e.target.closest('[data-open-map]');
+          if (mapBtn) {
+            const parts = (mapBtn.getAttribute('data-open-map') || '').split(',');
+            if (parts.length === 2) {
+              haptic('light');
+              openMapUrl(Number(parts[0]), Number(parts[1]));
+            }
             return;
           }
           const cancelBtn = e.target.closest('[data-cancel-order]');

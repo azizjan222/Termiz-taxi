@@ -65,7 +65,9 @@ async def security_headers_middleware(request: web.Request, handler):
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault(
         "Permissions-Policy",
-        "camera=(), microphone=(), geolocation=(), payment=()",
+        "camera=(), microphone=(), geolocation=(self), payment=()"
+        if is_webapp_page
+        else "camera=(), microphone=(), geolocation=(), payment=()",
     )
     if is_webapp_page:
         response.headers.setdefault(

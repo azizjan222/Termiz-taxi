@@ -474,6 +474,8 @@ def format_group_order_vitrina(order) -> tuple[str, InlineKeyboardMarkup]:
     landmark = getattr(order, "landmark", None)
     if landmark:
         lines.append(f"🧭 <b>Mo'ljal:</b> {escape(str(landmark))}")
+    if getattr(order, "from_lat", None) is not None and getattr(order, "from_lon", None) is not None:
+        lines.append("📌 <b>Lokatsiya:</b> biriktirilgan <i>(Sarix Driver ilovasida xaritada ochiladi)</i>")
     lines.extend([
         f"📞 <b>Telefon:</b> <code>{masked_phone}</code> <i>(ilovada qabul qilganda ochiladi)</i>",
         "",
@@ -1047,17 +1049,24 @@ async def broadcast_bot_order_to_app(bot, order) -> None:
         if bot and ADMIN_ID:
             try:
                 price_str = nt.price_text("uz", db_order.price)
+                loc_line = ""
+                if db_order.from_lat is not None and db_order.from_lon is not None:
+                    loc_line = (
+                        f"🗺 <a href=\"https://yandex.com/maps/?pt={db_order.from_lon},{db_order.from_lat}&z=16&l=map\">"
+                        f"Lokatsiyani xaritada ochish</a>\n"
+                    )
                 admin_text = (
                     f"🆕 <b>Yangi zakas #{db_order.id} (Telegram bot orqali)</b>\n\n"
                     f"👤 Yo'lovchi: <b>{escape(str(db_order.passenger_name or '—'))}</b>\n"
                     f"📞 Tel: <code>{escape(str(db_order.passenger_phone or '—'))}</code>\n"
                     f"📍 Yo'nalish: <b>{escape(str(db_order.from_city or '—'))} ➔ {escape(str(db_order.to_city or '—'))}</b>\n"
+                    f"{loc_line}"
                     f"👥 Soni: <b>{db_order.person_count or 1} kishi</b>\n"
                     f"⏰ Vaqt: <b>{escape(str(db_order.departure_time or 'Hozir'))}</b>\n"
                     f"💰 Komissiya: <b>{price_str}</b>\n"
                     f"📡 Online haydovchilarga ({len(eligible_drivers)} ta) va guruhga yuborildi."
                 )
-                await bot.send_message(ADMIN_ID, admin_text, parse_mode="HTML")
+                await bot.send_message(ADMIN_ID, admin_text, parse_mode="HTML", disable_web_page_preview=True)
             except Exception as e:
                 logger.debug("Admin notify for bot order #%s failed: %s", db_order.id, e)
     except Exception as e:
