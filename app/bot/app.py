@@ -366,6 +366,18 @@ async def run():
 
     await app.initialize()
     await app.start()
+    if app_config.WEBAPP_URL:
+        try:
+            from telegram import MenuButtonWebApp, WebAppInfo
+            await app.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="Sarix Go",
+                    web_app=WebAppInfo(url=app_config.WEBAPP_URL),
+                )
+            )
+            logger.info("✅ Telegram Mini App menu button configured: %s", app_config.WEBAPP_URL)
+        except Exception as e:
+            logger.warning("⚠️ Could not set Telegram Mini App menu button: %s", e)
     await app.updater.start_polling()
     logger.info("✅ Bot ishga tushdi (Sarix Go API + Telegram Bot)")
 

@@ -51,8 +51,10 @@ async def security_headers_middleware(request: web.Request, handler):
         response = exc
         raised_exception = True
 
+    is_webapp_page = request.path in ("/webapp", "/webapp/")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
+    if not is_webapp_page:
+        response.headers.setdefault("X-Frame-Options", "DENY")
     # NOT "no-referrer". Per the Fetch standard, a `no-referrer` policy also blanks the
     # `Origin` header of every non-GET request that is not in CORS mode — i.e. exactly the
     # admin panel's own login form POST and its same-origin fetch() mutations, which
@@ -65,14 +67,25 @@ async def security_headers_middleware(request: web.Request, handler):
         "Permissions-Policy",
         "camera=(), microphone=(), geolocation=(), payment=()",
     )
-    response.headers.setdefault(
-        "Content-Security-Policy",
-        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-        "form-action 'self'; img-src 'self' data:; connect-src 'self' wss:; "
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
-    )
-    if request.path.startswith("/admin"):
+    if is_webapp_page:
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'self'; object-src 'none'; "
+            "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; "
+            "form-action 'self'; img-src 'self' data: blob:; connect-src 'self' wss:; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "script-src 'self' 'unsafe-inline' https://telegram.org",
+        )
+    else:
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "form-action 'self'; img-src 'self' data:; connect-src 'self' wss:; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+        )
+    if request.path.startswith(("/admin", "/api/webapp/admin")):
         response.headers.setdefault("Cache-Control", "no-store")
     if request.secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https":
         response.headers.setdefault(
@@ -92,7 +105,7 @@ async def cors_middleware(request: web.Request, handler):
     # /admin/* responses too. It is not directly exploitable (the session cookie is
     # SameSite=Strict and a browser will not attach credentials to a wildcard ACAO), but
     # the money panel has no business being readable from another origin at all.
-    if request.path.startswith("/admin"):
+    if request.path.startswith(("/admin", "/api/webapp/admin")):
         allow_origin = None
 
     if request.method == "OPTIONS":
@@ -701,6 +714,10 @@ def create_app(bot=None) -> web.Application:
     # Admin panel
     from app.admin import setup_admin_routes
     setup_admin_routes(app)
+
+    # Telegram Mini App (/webapp + /api/webapp/*)
+    from app.api.webapp import setup_webapp_routes
+    setup_webapp_routes(app)
 
     return app
 

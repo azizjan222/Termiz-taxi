@@ -1,0 +1,2626 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Sarix Go — Telegram Mini App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #F4F6F9;
+      --surface: #FFFFFF;
+      --surface-alt: #EDF1F5;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+      --accent: #0F766E;
+      --accent-strong: #0D9488;
+      --accent-soft: #CCFBF1;
+      --accent-ink: #064E3B;
+      --success: #059669;
+      --warn: #D97706;
+      --danger: #DC2626;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    html.dark {
+      --bg: #090E1A;
+      --surface: #111827;
+      --surface-alt: #1E293B;
+      --border: #243044;
+      --text: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --accent: #10B981;
+      --accent-strong: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --accent-ink: #A7F3D0;
+      --success: #34D399;
+      --warn: #FBBF24;
+      --danger: #F87171;
+      --shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    html.dark body { letter-spacing: 0.01em; }
+
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* App Shell */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: 54px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .lang-group {
+      display: flex;
+      align-items: center;
+      background: var(--surface-alt);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 8px;
+      min-height: 32px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .lang-btn.active {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .icon-btn:active { transform: scale(0.95); }
+
+    .container {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 16px 16px 96px;
+    }
+
+    /* Responsive Desktop Grid */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    @media (min-width: 860px) {
+      .container { padding: 24px 24px 104px; }
+      .split-grid {
+        grid-template-columns: 1.2fr 0.8fr;
+        align-items: start;
+      }
+      .kpi-grid { grid-template-columns: repeat(4, 1fr) !important; }
+      .cards-grid { grid-template-columns: repeat(2, 1fr) !important; }
+    }
+
+    /* Cards & Surfaces (single elevation level, hairline border) */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .card + .card { margin-top: 14px; }
+
+    .section-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0 0 4px;
+      text-wrap: balance;
+    }
+
+    .section-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0 0 16px;
+    }
+
+    /* Segmented Tabs */
+    .segmented {
+      display: flex;
+      gap: 4px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 12px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .segmented::-webkit-scrollbar { display: none; }
+
+    .seg-btn {
+      flex: 1;
+      min-height: 42px;
+      padding: 8px 12px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Form Controls */
+    .field-label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .route-box {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 8px;
+      align-items: end;
+      margin-top: 14px;
+    }
+
+    .select, .input {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 600;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .select:focus, .input:focus {
+      border-color: var(--accent);
+    }
+
+    .swap-btn {
+      width: 44px;
+      height: 46px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--accent);
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease;
+    }
+    .swap-btn:active { transform: rotate(180deg); }
+
+    /* Live Pitak Radar (Signature Innovation) */
+    .radar-strip {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-alt);
+    }
+
+    .radar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .radar-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .radar-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .radar-meta strong {
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Option toggles */
+    .option-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .opt-btn {
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 700;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .opt-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .seats-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .seat-btn {
+      min-height: 44px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .seat-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .preset-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .preset-row::-webkit-scrollbar { display: none; }
+
+    .preset-btn {
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    /* Fare Summary & Primary CTA */
+    .fare-bar {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 14px 0 12px;
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .fare-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .fare-amount {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .btn-primary {
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 20px;
+      border: 0;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, #0F766E, #059669);
+      color: #FFFFFF;
+      font-family: var(--font-sans);
+      font-size: 15.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.14s ease, opacity 0.14s ease;
+    }
+    .btn-primary:active { transform: scale(0.985); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-secondary {
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-danger {
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+      background: color-mix(in srgb, var(--danger) 10%, transparent);
+      color: var(--danger);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-success {
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 0;
+      background: var(--success);
+      color: #FFFFFF;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    /* Clean Unboxed Metadata & Lists */
+    .meta-line {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .meta-sep { opacity: 0.45; }
+
+    .status-text { font-weight: 700; }
+    .status-new { color: var(--warn); }
+    .status-accepted, .status-in_progress, .status-approved, .status-online { color: var(--success); }
+    .status-completed { color: var(--accent); }
+    .status-cancelled, .status-rejected, .status-expired, .status-offline { color: var(--danger); }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .row-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+    }
+
+    .row-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .row-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+      margin: 12px 0;
+    }
+
+    /* Bottom Navigation (Thumb-zone, <= 64px) */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .bottom-nav-inner {
+      max-width: 600px;
+      margin: 0 auto;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 4px;
+    }
+
+    .nav-btn {
+      min-height: 48px;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 700;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+
+    .nav-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .nav-btn svg { width: 21px; height: 21px; }
+
+    /* Modal / Bottom Sheet */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 520px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    }
+
+    .sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 4px;
+      background: var(--border);
+      margin: 0 auto 14px;
+    }
+
+    .receipt-img {
+      width: 100%;
+      max-height: 60vh;
+      object-fit: contain;
+      border-radius: var(--radius-md);
+      background: #000;
+      display: block;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-14px);
+      z-index: 80;
+      background: var(--text);
+      color: var(--bg);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .hidden { display: none !important; }
+    .mt-12 { margin-top: 12px; }
+    .mt-16 { margin-top: 16px; }
+
+    .empty-state {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .loading-center {
+      min-height: 68vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      text-align: center;
+      padding: 24px;
+    }
+
+    .spinner {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Sarix Go</div>
+    <div class="topbar-controls">
+      <div class="lang-group" id="langGroup" role="group" aria-label="Language">
+        <button class="lang-btn" data-lang="uz">O‘z</button>
+        <button class="lang-btn" data-lang="uz-cyrl">Ўз</button>
+        <button class="lang-btn" data-lang="ru">Ру</button>
+        <button class="lang-btn" data-lang="en">En</button>
+      </div>
+      <button class="icon-btn" id="themeBtn" aria-label="Toggle theme"></button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <main class="container" id="mainRoot">
+    <div class="loading-center" id="bootLoader">
+      <div class="spinner"></div>
+      <div id="bootStatus" style="font-weight:600;color:var(--text-secondary);">Yuklanmoqda...</div>
+    </div>
+
+    <!-- Fallback when opened outside Telegram -->
+    <section class="card hidden" id="outsideTelegramView" style="max-width:460px;margin:40px auto;text-align:center;">
+      <h1 class="section-title" id="otTitle"></h1>
+      <p class="section-sub" id="otSub"></p>
+      <a class="btn-primary" id="otLink" href="https://t.me/termizsariosiyotaxi_bot" target="_blank" rel="noopener noreferrer">Telegramda ochish</a>
+    </section>
+
+    <!-- PASSENGER: BOOK TAXI VIEW -->
+    <section id="viewBook" class="hidden">
+      <div class="split-grid">
+        <div class="card">
+          <h1 class="section-title" data-i18n="bookTitle"></h1>
+          <p class="section-sub" data-i18n="bookSub"></p>
+
+          <!-- Service Type -->
+          <div class="segmented" id="serviceSeg">
+            <button class="seg-btn active" data-service="taxi" data-i18n="svcTaxi"></button>
+            <button class="seg-btn" data-service="full_car" data-i18n="svcFullCar"></button>
+            <button class="seg-btn" data-service="parcel" data-i18n="svcParcel"></button>
+          </div>
+
+          <!-- Route From / To -->
+          <div class="route-box">
+            <div>
+              <label class="field-label" for="fromCity" data-i18n="fromLabel"></label>
+              <select class="select" id="fromCity"></select>
+            </div>
+            <button type="button" class="swap-btn" id="swapCitiesBtn" aria-label="Swap cities">⇄</button>
+            <div>
+              <label class="field-label" for="toCity" data-i18n="toLabel"></label>
+              <select class="select" id="toCity"></select>
+            </div>
+          </div>
+
+          <!-- Live Pitak Radar (Signature Innovation) -->
+          <div class="radar-strip" id="pitakRadar">
+            <div class="radar-head">
+              <span class="radar-title" data-i18n="radarTitle"></span>
+              <span class="meta-line" id="radarRouteLabel"></span>
+            </div>
+            <div class="radar-meta" id="radarMetrics"></div>
+          </div>
+
+          <!-- Seats (taxi only) -->
+          <div id="seatsBlock" class="mt-16">
+            <label class="field-label" data-i18n="seatsLabel"></label>
+            <div class="seats-row" id="seatsRow">
+              <button type="button" class="seat-btn active" data-seats="1">1</button>
+              <button type="button" class="seat-btn" data-seats="2">2</button>
+              <button type="button" class="seat-btn" data-seats="3">3</button>
+              <button type="button" class="seat-btn" data-seats="4">4</button>
+            </div>
+          </div>
+
+          <!-- Pickup Type & Comfort Options -->
+          <div id="optionsBlock" class="mt-16">
+            <label class="field-label" data-i18n="optionsLabel"></label>
+            <div class="segmented" id="pickupSeg">
+              <button type="button" class="seg-btn active" data-pickup="door" data-i18n="pickupDoor"></button>
+              <button type="button" class="seg-btn" data-pickup="pitak" data-i18n="pickupPitak"></button>
+            </div>
+            <div class="option-grid">
+              <button type="button" class="opt-btn" id="optFrontSeat"><span data-i18n="optFrontSeat"></span><span id="optFrontSeatMark"></span></button>
+              <button type="button" class="opt-btn" id="optFemale"><span data-i18n="optFemale"></span><span id="optFemaleMark"></span></button>
+              <button type="button" class="opt-btn" id="optRack"><span data-i18n="optRack"></span><span id="optRackMark"></span></button>
+            </div>
+          </div>
+
+          <!-- Departure Time -->
+          <div class="mt-16">
+            <label class="field-label" data-i18n="departureLabel"></label>
+            <div class="preset-row" id="timePresets"></div>
+          </div>
+
+          <!-- Address / Landmark -->
+          <div class="mt-16">
+            <label class="field-label" for="pickupAddress" data-i18n="addressLabel"></label>
+            <input class="input" id="pickupAddress" type="text" maxlength="200">
+          </div>
+
+          <!-- Parcel recipient details (parcel only) -->
+          <div id="parcelBlock" class="hidden mt-16">
+            <label class="field-label" for="parcelRecipient" data-i18n="parcelRecipientLabel"></label>
+            <input class="input" id="parcelRecipient" type="text" maxlength="100">
+            <label class="field-label mt-12" for="parcelPhone" data-i18n="parcelPhoneLabel"></label>
+            <input class="input mono" id="parcelPhone" type="tel" maxlength="24" placeholder="+998 90 123 45 67">
+          </div>
+
+          <!-- Phone capture (shown only if passenger has no phone yet) -->
+          <div id="phoneCaptureBlock" class="hidden mt-16">
+            <label class="field-label" for="userPhoneInput" data-i18n="phoneRequiredLabel"></label>
+            <input class="input mono" id="userPhoneInput" type="tel" maxlength="24" placeholder="+998 90 123 45 67">
+          </div>
+
+          <!-- Note -->
+          <div class="mt-16">
+            <label class="field-label" for="orderNote" data-i18n="noteLabel"></label>
+            <input class="input" id="orderNote" type="text" maxlength="220">
+          </div>
+
+          <!-- Fare & Submit -->
+          <div class="fare-bar">
+            <span class="fare-label" data-i18n="fareLabel"></span>
+            <span class="fare-amount" id="fareDisplay">—</span>
+          </div>
+
+          <button type="button" class="btn-primary" id="submitOrderBtn"></button>
+        </div>
+
+        <!-- Side column on desktop / below on mobile: Active Order Live Tracker -->
+        <div>
+          <div class="card" id="activeOrderCard">
+            <div class="row-head">
+              <h2 class="section-title" style="font-size:16px;" data-i18n="activeOrderTitle"></h2>
+              <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 10px;font-size:12px;" id="refreshMyOrdersBtn" data-i18n="refresh"></button>
+            </div>
+            <div id="activeOrderBody" class="empty-state" data-i18n="noActiveOrder"></div>
+          </div>
+
+          <div class="card">
+            <div class="row-head">
+              <h2 class="section-title" style="font-size:16px;" data-i18n="profileCardTitle"></h2>
+            </div>
+            <div id="passengerProfileSummary" class="meta-line"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PASSENGER: MY ORDERS HISTORY VIEW -->
+    <section id="viewOrders" class="hidden">
+      <div class="row-head" style="margin-bottom:12px;">
+        <div>
+          <h1 class="section-title" data-i18n="myOrdersTitle"></h1>
+          <p class="section-sub" style="margin-bottom:0;" data-i18n="myOrdersSub"></p>
+        </div>
+        <button type="button" class="btn-secondary" id="refreshHistoryBtn" data-i18n="refresh"></button>
+      </div>
+      <div id="myOrdersList" class="cards-grid"></div>
+    </section>
+
+    <!-- ADMIN COMMAND CENTER VIEW (Only rendered for verified ADMIN_ID) -->
+    <section id="viewAdmin" class="hidden">
+      <div class="row-head" style="margin-bottom:12px;">
+        <div>
+          <h1 class="section-title" data-i18n="adminTitle"></h1>
+          <p class="section-sub" style="margin-bottom:0;" id="adminLiveSub"></p>
+        </div>
+        <button type="button" class="btn-secondary" id="adminRefreshBtn" data-i18n="refresh"></button>
+      </div>
+
+      <div class="segmented" id="adminSubTabs" style="margin-bottom:14px;">
+        <button class="seg-btn active" data-admintab="overview" data-i18n="admOverview"></button>
+        <button class="seg-btn" data-admintab="payments" data-i18n="admPayments"></button>
+        <button class="seg-btn" data-admintab="drivers" data-i18n="admDrivers"></button>
+        <button class="seg-btn" data-admintab="orders" data-i18n="admOrders"></button>
+      </div>
+
+      <!-- Admin: Overview -->
+      <div id="admPaneOverview">
+        <div class="kpi-grid" id="admKpiGrid"></div>
+        <div class="card">
+          <h2 class="section-title" style="font-size:16px;" data-i18n="admSummaryTitle"></h2>
+          <div id="admSummaryRows" class="mt-12" style="display:grid;gap:10px;"></div>
+        </div>
+      </div>
+
+      <!-- Admin: Payments & Receipts Archive -->
+      <div id="admPanePayments" class="hidden">
+        <div class="kpi-grid" id="admPayStatsGrid"></div>
+        <div class="segmented" id="admPayStatusSeg">
+          <button class="seg-btn active" data-pstatus="pending" data-i18n="payPending"></button>
+          <button class="seg-btn" data-pstatus="all" data-i18n="payAll"></button>
+          <button class="seg-btn" data-pstatus="approved" data-i18n="payApproved"></button>
+          <button class="seg-btn" data-pstatus="rejected" data-i18n="payRejected"></button>
+        </div>
+        <div class="segmented mt-12" id="admPayPeriodSeg">
+          <button class="seg-btn active" data-pperiod="all" data-i18n="periodAll"></button>
+          <button class="seg-btn" data-pperiod="today" data-i18n="periodToday"></button>
+          <button class="seg-btn" data-pperiod="week" data-i18n="periodWeek"></button>
+          <button class="seg-btn" data-pperiod="month" data-i18n="periodMonth"></button>
+        </div>
+        <div class="search-row">
+          <input class="input" id="admPaySearch" type="search">
+          <button type="button" class="btn-secondary" id="admPaySearchBtn" data-i18n="searchBtn"></button>
+        </div>
+        <div id="admPaymentsList" class="cards-grid"></div>
+      </div>
+
+      <!-- Admin: Live Online / Offline Drivers -->
+      <div id="admPaneDrivers" class="hidden">
+        <div class="kpi-grid" id="admDriversKpi"></div>
+        <div class="segmented" id="admDriverFilterSeg">
+          <button class="seg-btn active" data-dfilter="online" data-i18n="drvOnline"></button>
+          <button class="seg-btn" data-dfilter="offline" data-i18n="drvOffline"></button>
+          <button class="seg-btn" data-dfilter="all" data-i18n="drvAll"></button>
+        </div>
+        <div class="search-row">
+          <input class="input" id="admDriverSearch" type="search">
+          <button type="button" class="btn-secondary" id="admDriverSearchBtn" data-i18n="searchBtn"></button>
+        </div>
+        <div id="admDriversList" class="cards-grid"></div>
+      </div>
+
+      <!-- Admin: Live & Past Orders -->
+      <div id="admPaneOrders" class="hidden">
+        <div class="segmented" id="admOrderStatusSeg">
+          <button class="seg-btn active" data-ostatus="active" data-i18n="ordActive"></button>
+          <button class="seg-btn" data-ostatus="new" data-i18n="ordNew"></button>
+          <button class="seg-btn" data-ostatus="accepted" data-i18n="ordAccepted"></button>
+          <button class="seg-btn" data-ostatus="completed" data-i18n="ordCompleted"></button>
+          <button class="seg-btn" data-ostatus="cancelled" data-i18n="ordCancelled"></button>
+        </div>
+        <div class="search-row">
+          <input class="input" id="admOrderSearch" type="search">
+          <button type="button" class="btn-secondary" id="admOrderSearchBtn" data-i18n="searchBtn"></button>
+        </div>
+        <div id="admOrdersList" class="cards-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Fixed Bottom Thumb Navigation -->
+  <nav class="bottom-nav hidden" id="bottomNav" aria-label="Main navigation">
+    <div class="bottom-nav-inner">
+      <button class="nav-btn active" data-tab="book" id="navBook">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+        <span data-i18n="navBook"></span>
+      </button>
+      <button class="nav-btn" data-tab="orders" id="navOrders">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+        <span data-i18n="navOrders"></span>
+      </button>
+      <button class="nav-btn hidden" data-tab="admin" id="navAdmin">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span data-i18n="navAdmin"></span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Receipt Viewer Lightbox Modal -->
+  <div class="modal-backdrop" id="receiptModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="row-head" style="margin-bottom:12px;">
+        <h3 class="section-title" style="font-size:16px;" id="receiptModalTitle"></h3>
+        <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 12px;" id="closeReceiptBtn" data-i18n="close"></button>
+      </div>
+      <div id="receiptModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Admin Quick Driver Balance Top-Up Sheet -->
+  <div class="modal-backdrop" id="topupModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="row-head" style="margin-bottom:10px;">
+        <h3 class="section-title" style="font-size:16px;" id="topupModalTitle"></h3>
+        <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 12px;" id="closeTopupBtn" data-i18n="close"></button>
+      </div>
+      <p class="section-sub" id="topupDriverMeta"></p>
+      <div class="preset-row" id="topupQuickAmounts"></div>
+      <div class="mt-12">
+        <label class="field-label" for="topupAmountInput" data-i18n="topupAmountLabel"></label>
+        <input class="input mono" id="topupAmountInput" type="number" step="1000">
+      </div>
+      <div class="mt-12">
+        <label class="field-label" for="topupNoteInput" data-i18n="topupNoteLabel"></label>
+        <input class="input" id="topupNoteInput" type="text" maxlength="160">
+      </div>
+      <div class="mt-16">
+        <button type="button" class="btn-primary" id="confirmTopupBtn" data-i18n="topupConfirmBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const I18N = {
+        uz: {
+          bootLoading: 'Sarix Go ulanmoqda...',
+          outsideTitle: 'Telegram ichida oching',
+          outsideSub: 'Ushbu Mini App xavfsiz kirish uchun faqat Sarix Go Telegram boti ichida ishlaydi.',
+          openInTelegram: 'Telegram botni ochish',
+          navBook: 'Buyurtma',
+          navOrders: 'Tarix',
+          navAdmin: 'Admin',
+          bookTitle: 'Taksi buyurtma qilish',
+          bookSub: 'Yo‘nalishni tanlang va 1 bosishda mashina chaqiring',
+          svcTaxi: 'Taksi',
+          svcFullCar: 'Bo‘sh mashina',
+          svcParcel: 'Pochta',
+          fromLabel: 'Qayerdan',
+          toLabel: 'Qayerga',
+          radarTitle: 'Jonli Pitak Radari',
+          radarDrivers: 'Onlayn haydovchi',
+          radarFilling: 'To‘layotgan mashina',
+          radarSeats: 'Bo‘sh o‘rin',
+          radarFrontOpen: 'Old o‘rin bo‘sh',
+          radarWaiting: 'Kutayotgan',
+          seatsLabel: 'Yo‘lovchilar soni',
+          optionsLabel: 'Qulayliklar va olish joyi',
+          pickupDoor: 'Manzildan olish',
+          pickupPitak: 'Pitakdan chiqish',
+          optFrontSeat: 'Old o‘rindiq',
+          optFemale: 'Salonda ayol bor',
+          optRack: 'Yukxona (bagaj)',
+          departureLabel: 'Jo‘nash vaqti',
+          timeNow: 'Hozir',
+          time30m: '30 daqiqada',
+          time1h: '1 soatdan keyin',
+          timeEvening: 'Bugun kechqurun',
+          timeTomorrow: 'Ertaga ertalab',
+          addressLabel: 'Aniq manzil yoki mo‘ljal',
+          addressPh: 'Masalan: 3-mikrorayon, bozor yonidan',
+          parcelRecipientLabel: 'Qabul qiluvchi ismi',
+          parcelRecipientPh: 'Ism-familiya',
+          parcelPhoneLabel: 'Qabul qiluvchi telefoni',
+          phoneRequiredLabel: 'Telefon raqamingiz (haydovchi bog‘lanishi uchun)',
+          noteLabel: 'Izoh (ixtiyoriy)',
+          notePh: 'Masalan: 2 ta chamadon bor',
+          fareLabel: 'Taxminiy narx',
+          negotiable: 'Kelishiladi',
+          currency: 'so‘m',
+          submitOrder: 'Buyurtma berish',
+          submitting: 'Yuborilmoqda...',
+          orderCreated: 'Buyurtmangiz yuborildi! Haydovchi qidirilmoqda.',
+          activeOrderTitle: 'Faol buyurtma',
+          noActiveOrder: 'Hozircha faol buyurtma yo‘q',
+          profileCardTitle: 'Sizning hisobingiz',
+          bonusWallet: 'Bonus',
+          myOrdersTitle: 'Buyurtmalarim',
+          myOrdersSub: 'Barcha faol va yakunlangan safarlaringiz',
+          noOrdersYet: 'Hali buyurtmalar mavjud emas',
+          refresh: 'Yangilash',
+          callDriver: 'Qo‘ng‘iroq',
+          cancelOrder: 'Bekor qilish',
+          orderCancelled: 'Buyurtma bekor qilindi',
+          status_new: 'Haydovchi qidirilmoqda',
+          status_accepted: 'Haydovchi qabul qildi',
+          status_in_progress: 'Safar boshlandi',
+          status_completed: 'Yakunlangan',
+          status_cancelled: 'Bekor qilingan',
+          status_expired: 'Muddati tugagan',
+          adminTitle: 'Admin Boshqaruv',
+          adminLive: 'Jonli ma’lumotlar · har 15 soniyada yangilanadi',
+          admOverview: 'Umumiy',
+          admPayments: 'Cheklar',
+          admDrivers: 'Haydovchilar',
+          admOrders: 'Zakaslar',
+          admSummaryTitle: 'Tezkor holat',
+          kpiTodayRevenue: 'Bugungi tushum',
+          kpiOnlineDrivers: 'Onlayn haydovchilar',
+          kpiPendingChecks: 'Kutilayotgan cheklar',
+          kpiActiveOrders: 'Faol zakaslar',
+          kpiOfflineSub: 'Oflayn',
+          kpiLiveWsSub: 'Jonli ilovada',
+          payToday: 'Bugun',
+          payWeek: '7 kun',
+          payMonth: 'Shu oy',
+          payTotal: 'Jami tasdiqlangan',
+          payPending: 'Kutilmoqda',
+          payAll: 'Barchasi',
+          payApproved: 'Tasdiqlangan',
+          payRejected: 'Rad etilgan',
+          periodAll: 'Barcha vaqt',
+          periodToday: 'Bugun',
+          periodWeek: '7 kun',
+          periodMonth: 'Shu oy',
+          searchBtn: 'Qidirish',
+          searchPayPh: 'Haydovchi ismi, tel, mashina yoki #ID',
+          searchDrvPh: 'Ism, telefon, mashina raqami...',
+          searchOrdPh: 'Shahar, mijoz ismi yoki telefon...',
+          viewReceipt: 'Chekni ko‘rish',
+          approveBtn: 'Tasdiqlash',
+          rejectBtn: 'Rad etish',
+          amountOverridePh: 'Summa (ixtiyoriy tuzatish)',
+          noPayments: 'Ushbu filtrda to‘lovlar topilmadi',
+          paymentApproved: 'To‘lov tasdiqlandi va balans to‘ldirildi',
+          paymentRejected: 'To‘lov rad etildi',
+          drvOnline: 'Onlayn',
+          drvOffline: 'Oflayn',
+          drvAll: 'Barchasi',
+          drvOnlineLabel: 'Onlayn',
+          drvOfflineLabel: 'Oflayn',
+          drvWsConnected: 'Ilovada faol',
+          drvQuickTopup: '+ Balans',
+          noDrivers: 'Haydovchilar topilmadi',
+          ordActive: 'Faol',
+          ordNew: 'Yangi',
+          ordAccepted: 'Qabul',
+          ordCompleted: 'Yakun',
+          ordCancelled: 'Bekor',
+          noAdminOrders: 'Zakaslar topilmadi',
+          close: 'Yopish',
+          receiptTitle: 'To‘lov cheki',
+          receiptLoading: 'Chek yuklanmoqda...',
+          receiptError: 'Chek rasmini yuklab bo‘lmadi',
+          topupTitle: 'Tezkor balans to‘ldirish',
+          topupAmountLabel: 'Summa (so‘m)',
+          topupNoteLabel: 'Izoh',
+          topupNoteDefault: 'Mini App admin to‘ldirish',
+          topupConfirmBtn: 'Balansni yangilash',
+          topupSuccess: 'Haydovchi balansi yangilandi',
+          errSameCity: 'Boshlang‘ich va manzil shahar bir xil bo‘lmasin',
+          errPhoneRequired: 'Iltimos, to‘g‘ri telefon raqam kiriting (+998...)',
+          errGeneric: 'Xatolik yuz berdi. Qayta urinib ko‘ring.',
+          personUnit: 'kishi',
+          balanceLabel: 'Balans',
+        },
+        'uz-cyrl': {
+          bootLoading: 'Sarix Go уланмоқда...',
+          outsideTitle: 'Telegram ичида очинг',
+          outsideSub: 'Ушбу Mini App хавфсиз кириш учун фақат Sarix Go Telegram боти ичида ишлайди.',
+          openInTelegram: 'Telegram ботни очиш',
+          navBook: 'Буюртма',
+          navOrders: 'Тарих',
+          navAdmin: 'Админ',
+          bookTitle: 'Такси буюртма қилиш',
+          bookSub: 'Йўналишни танланг ва 1 босишда машина чақиринг',
+          svcTaxi: 'Такси',
+          svcFullCar: 'Бўш машина',
+          svcParcel: 'Почта',
+          fromLabel: 'Қаердан',
+          toLabel: 'Қаерга',
+          radarTitle: 'Жонли Питак Радари',
+          radarDrivers: 'Онлайн ҳайдовчи',
+          radarFilling: 'Тўлаётган машина',
+          radarSeats: 'Бўш ўрин',
+          radarFrontOpen: 'Олд ўрин бўш',
+          radarWaiting: 'Кутаётган',
+          seatsLabel: 'Йўловчилар сони',
+          optionsLabel: 'Қулайликлар ва олиш жойи',
+          pickupDoor: 'Манзилдан олиш',
+          pickupPitak: 'Питакдан чиқиш',
+          optFrontSeat: 'Олд ўриндиқ',
+          optFemale: 'Салонда аёл бор',
+          optRack: 'Юкхона (багаж)',
+          departureLabel: 'Жўнаш вақти',
+          timeNow: 'Ҳозир',
+          time30m: '30 дақиқада',
+          time1h: '1 соатдан кейин',
+          timeEvening: 'Бугун кечқурун',
+          timeTomorrow: 'Эртага эрталаб',
+          addressLabel: 'Аниқ манзил ёки мўлжал',
+          addressPh: 'Масалан: 3-микрорайон, бозор ёнидан',
+          parcelRecipientLabel: 'Қабул қилувчи исми',
+          parcelRecipientPh: 'Исм-фамилия',
+          parcelPhoneLabel: 'Қабул қилувчи телефони',
+          phoneRequiredLabel: 'Телефон рақамингиз (ҳайдовчи боғланиши учун)',
+          noteLabel: 'Изоҳ (ихтиёрий)',
+          notePh: 'Масалан: 2 та чамадон бор',
+          fareLabel: 'Тахминий нарх',
+          negotiable: 'Келишилади',
+          currency: 'сўм',
+          submitOrder: 'Буюртма бериш',
+          submitting: 'Юборилмоқда...',
+          orderCreated: 'Буюртмангиз юборилди! Ҳайдовчи қидирилмоқда.',
+          activeOrderTitle: 'Фаол буюртма',
+          noActiveOrder: 'Ҳозирча фаол буюртма йўқ',
+          profileCardTitle: 'Сизнинг ҳисобингиз',
+          bonusWallet: 'Бонус',
+          myOrdersTitle: 'Буюртмаларим',
+          myOrdersSub: 'Барча фаол ва якунланган сафарларингиз',
+          noOrdersYet: 'Ҳали буюртмалар мавжуд эмас',
+          refresh: 'Янгилаш',
+          callDriver: 'Қўнғироқ',
+          cancelOrder: 'Бекор қилиш',
+          orderCancelled: 'Буюртма бекор қилинди',
+          status_new: 'Ҳайдовчи қидирилмоқда',
+          status_accepted: 'Ҳайдовчи қабул қилди',
+          status_in_progress: 'Сафар бошланди',
+          status_completed: 'Якунланган',
+          status_cancelled: 'Бекор қилинган',
+          status_expired: 'Муддати тугаган',
+          adminTitle: 'Админ Бошқарув',
+          adminLive: 'Жонли маълумотлар · ҳар 15 сонияда янгиланади',
+          admOverview: 'Умумий',
+          admPayments: 'Чеклар',
+          admDrivers: 'Ҳайдовчилар',
+          admOrders: 'Закаслар',
+          admSummaryTitle: 'Тезкор ҳолат',
+          kpiTodayRevenue: 'Бугунги тушум',
+          kpiOnlineDrivers: 'Онлайн ҳайдовчилар',
+          kpiPendingChecks: 'Кутилаётган чеклар',
+          kpiActiveOrders: 'Фаол закаслар',
+          kpiOfflineSub: 'Офлайн',
+          kpiLiveWsSub: 'Жонли иловада',
+          payToday: 'Бугун',
+          payWeek: '7 кун',
+          payMonth: 'Шу ой',
+          payTotal: 'Жами тасдиқланган',
+          payPending: 'Кутилмоқда',
+          payAll: 'Барчаси',
+          payApproved: 'Тасдиқланган',
+          payRejected: 'Рад этилган',
+          periodAll: 'Барча вақт',
+          periodToday: 'Бугун',
+          periodWeek: '7 кун',
+          periodMonth: 'Шу ой',
+          searchBtn: 'Қидириш',
+          searchPayPh: 'Ҳайдовчи исми, тел, машина ёки #ID',
+          searchDrvPh: 'Исм, телефон, машина рақами...',
+          searchOrdPh: 'Шаҳар, мижоз исми ёки телефон...',
+          viewReceipt: 'Чекни кўриш',
+          approveBtn: 'Тасдиқлаш',
+          rejectBtn: 'Рад этиш',
+          amountOverridePh: 'Сумма (ихтиёрий тузатиш)',
+          noPayments: 'Ушбу филтрда тўловлар топилмади',
+          paymentApproved: 'Тўлов тасдиқланди ва баланс тўлдирилди',
+          paymentRejected: 'Тўлов рад этилди',
+          drvOnline: 'Онлайн',
+          drvOffline: 'Офлайн',
+          drvAll: 'Барчаси',
+          drvOnlineLabel: 'Онлайн',
+          drvOfflineLabel: 'Офлайн',
+          drvWsConnected: 'Иловада фаол',
+          drvQuickTopup: '+ Баланс',
+          noDrivers: 'Ҳайдовчилар топилмади',
+          ordActive: 'Фаол',
+          ordNew: 'Янги',
+          ordAccepted: 'Қабул',
+          ordCompleted: 'Якун',
+          ordCancelled: 'Бекор',
+          noAdminOrders: 'Закаслар топилмади',
+          close: 'Ёпиш',
+          receiptTitle: 'Тўлов чеки',
+          receiptLoading: 'Чек юкланмоқда...',
+          receiptError: 'Чек расмини юклаб бўлмади',
+          topupTitle: 'Тезкор баланс тўлдириш',
+          topupAmountLabel: 'Сумма (сўм)',
+          topupNoteLabel: 'Изоҳ',
+          topupNoteDefault: 'Mini App админ тўлдириш',
+          topupConfirmBtn: 'Балансни янгилаш',
+          topupSuccess: 'Ҳайдовчи баланси янгиланди',
+          errSameCity: 'Бошланғич ва манзил шаҳар бир хил бўлмасин',
+          errPhoneRequired: 'Илтимос, тўғри телефон рақам киритинг (+998...)',
+          errGeneric: 'Хатолик юз берди. Қайта уриниб кўринг.',
+          personUnit: 'киши',
+          balanceLabel: 'Баланс',
+        },
+        ru: {
+          bootLoading: 'Подключение к Sarix Go...',
+          outsideTitle: 'Откройте внутри Telegram',
+          outsideSub: 'Для безопасного входа это мини-приложение работает только внутри Telegram-бота Sarix Go.',
+          openInTelegram: 'Открыть Telegram-бот',
+          navBook: 'Заказать',
+          navOrders: 'Поездки',
+          navAdmin: 'Админ',
+          bookTitle: 'Заказ такси',
+          bookSub: 'Выберите маршрут и закажите машину в одно нажатие',
+          svcTaxi: 'Такси',
+          svcFullCar: 'Вся машина',
+          svcParcel: 'Посылка',
+          fromLabel: 'Откуда',
+          toLabel: 'Куда',
+          radarTitle: 'Живой радар стоянки',
+          radarDrivers: 'Водителей онлайн',
+          radarFilling: 'Машин в наборе',
+          radarSeats: 'Свободных мест',
+          radarFrontOpen: 'Переднее свободно',
+          radarWaiting: 'В ожидании',
+          seatsLabel: 'Количество пассажиров',
+          optionsLabel: 'Подача и пожелания',
+          pickupDoor: 'От адреса',
+          pickupPitak: 'Со стоянки',
+          optFrontSeat: 'Переднее место',
+          optFemale: 'В салоне женщина',
+          optRack: 'Багажник',
+          departureLabel: 'Время выезда',
+          timeNow: 'Сейчас',
+          time30m: 'Через 30 мин',
+          time1h: 'Через 1 час',
+          timeEvening: 'Сегодня вечером',
+          timeTomorrow: 'Завтра утром',
+          addressLabel: 'Точный адрес или ориентир',
+          addressPh: 'Например: 3-й микрорайон, у базара',
+          parcelRecipientLabel: 'Имя получателя',
+          parcelRecipientPh: 'Имя и фамилия',
+          parcelPhoneLabel: 'Телефон получателя',
+          phoneRequiredLabel: 'Ваш номер телефона (для связи с водителем)',
+          noteLabel: 'Комментарий (необязательно)',
+          notePh: 'Например: 2 чемодана',
+          fareLabel: 'Стоимость',
+          negotiable: 'Договорная',
+          currency: 'сум',
+          submitOrder: 'Заказать поездку',
+          submitting: 'Отправка...',
+          orderCreated: 'Заказ отправлен! Ищем ближайшего водителя.',
+          activeOrderTitle: 'Активный заказ',
+          noActiveOrder: 'Сейчас нет активных заказов',
+          profileCardTitle: 'Ваш аккаунт',
+          bonusWallet: 'Бонусы',
+          myOrdersTitle: 'Мои поездки',
+          myOrdersSub: 'Все активные и завершённые заказы',
+          noOrdersYet: 'Пока нет заказов',
+          refresh: 'Обновить',
+          callDriver: 'Позвонить',
+          cancelOrder: 'Отменить',
+          orderCancelled: 'Заказ отменён',
+          status_new: 'Поиск водителя',
+          status_accepted: 'Водитель принял',
+          status_in_progress: 'В пути',
+          status_completed: 'Завершён',
+          status_cancelled: 'Отменён',
+          status_expired: 'Истёк',
+          adminTitle: 'Панель управления',
+          adminLive: 'Живые данные · обновление каждые 15 сек',
+          admOverview: 'Обзор',
+          admPayments: 'Чеки',
+          admDrivers: 'Водители',
+          admOrders: 'Заказы',
+          admSummaryTitle: 'Оперативная сводка',
+          kpiTodayRevenue: 'Пополнения сегодня',
+          kpiOnlineDrivers: 'Водители онлайн',
+          kpiPendingChecks: 'Чеки на проверке',
+          kpiActiveOrders: 'Активные заказы',
+          kpiOfflineSub: 'Офлайн',
+          kpiLiveWsSub: 'В приложении',
+          payToday: 'Сегодня',
+          payWeek: '7 дней',
+          payMonth: 'Этот месяц',
+          payTotal: 'Всего одобрено',
+          payPending: 'Ожидают',
+          payAll: 'Все',
+          payApproved: 'Одобрены',
+          payRejected: 'Отклонены',
+          periodAll: 'За всё время',
+          periodToday: 'Сегодня',
+          periodWeek: '7 дней',
+          periodMonth: 'Месяц',
+          searchBtn: 'Найти',
+          searchPayPh: 'Водитель, телефон, авто или #ID',
+          searchDrvPh: 'Имя, телефон, номер авто...',
+          searchOrdPh: 'Город, клиент или телефон...',
+          viewReceipt: 'Открыть чек',
+          approveBtn: 'Подтвердить',
+          rejectBtn: 'Отклонить',
+          amountOverridePh: 'Сумма (если нужно исправить)',
+          noPayments: 'Платежи не найдены',
+          paymentApproved: 'Платёж подтверждён, баланс пополнен',
+          paymentRejected: 'Платёж отклонён',
+          drvOnline: 'Онлайн',
+          drvOffline: 'Офлайн',
+          drvAll: 'Все',
+          drvOnlineLabel: 'Онлайн',
+          drvOfflineLabel: 'Офлайн',
+          drvWsConnected: 'В сети сейчас',
+          drvQuickTopup: '+ Баланс',
+          noDrivers: 'Водители не найдены',
+          ordActive: 'Активные',
+          ordNew: 'Новые',
+          ordAccepted: 'Приняты',
+          ordCompleted: 'Завершены',
+          ordCancelled: 'Отменены',
+          noAdminOrders: 'Заказы не найдены',
+          close: 'Закрыть',
+          receiptTitle: 'Чек оплаты',
+          receiptLoading: 'Загрузка чека...',
+          receiptError: 'Не удалось загрузить чек',
+          topupTitle: 'Быстрое пополнение баланса',
+          topupAmountLabel: 'Сумма (сум)',
+          topupNoteLabel: 'Комментарий',
+          topupNoteDefault: 'Пополнение из Mini App',
+          topupConfirmBtn: 'Обновить баланс',
+          topupSuccess: 'Баланс водителя обновлён',
+          errSameCity: 'Города отправления и назначения совпадают',
+          errPhoneRequired: 'Введите корректный номер телефона (+998...)',
+          errGeneric: 'Произошла ошибка. Попробуйте снова.',
+          personUnit: 'чел.',
+          balanceLabel: 'Баланс',
+        },
+        en: {
+          bootLoading: 'Connecting to Sarix Go...',
+          outsideTitle: 'Open inside Telegram',
+          outsideSub: 'For secure authentication, this Mini App runs exclusively inside the Sarix Go Telegram bot.',
+          openInTelegram: 'Open Telegram Bot',
+          navBook: 'Ride',
+          navOrders: 'Trips',
+          navAdmin: 'Admin',
+          bookTitle: 'Book a ride',
+          bookSub: 'Pick your corridor and request a car in one tap',
+          svcTaxi: 'Taxi',
+          svcFullCar: 'Full Car',
+          svcParcel: 'Parcel',
+          fromLabel: 'From',
+          toLabel: 'To',
+          radarTitle: 'Live Stand Radar',
+          radarDrivers: 'Drivers online',
+          radarFilling: 'Cars filling',
+          radarSeats: 'Free seats',
+          radarFrontOpen: 'Front seat open',
+          radarWaiting: 'Waiting',
+          seatsLabel: 'Passengers',
+          optionsLabel: 'Pickup & preferences',
+          pickupDoor: 'Door pickup',
+          pickupPitak: 'From stand',
+          optFrontSeat: 'Front seat',
+          optFemale: 'Female in car',
+          optRack: 'Roof rack',
+          departureLabel: 'Departure time',
+          timeNow: 'Now',
+          time30m: 'In 30 min',
+          time1h: 'In 1 hour',
+          timeEvening: 'Tonight',
+          timeTomorrow: 'Tomorrow morning',
+          addressLabel: 'Exact address or landmark',
+          addressPh: 'e.g. District 3, near central bazaar',
+          parcelRecipientLabel: 'Recipient name',
+          parcelRecipientPh: 'Full name',
+          parcelPhoneLabel: 'Recipient phone',
+          phoneRequiredLabel: 'Your phone number (for driver contact)',
+          noteLabel: 'Note (optional)',
+          notePh: 'e.g. 2 suitcases',
+          fareLabel: 'Estimated fare',
+          negotiable: 'Negotiable',
+          currency: 'UZS',
+          submitOrder: 'Request ride',
+          submitting: 'Sending...',
+          orderCreated: 'Order sent! Looking for an available driver.',
+          activeOrderTitle: 'Active ride',
+          noActiveOrder: 'No active orders right now',
+          profileCardTitle: 'Your account',
+          bonusWallet: 'Bonus',
+          myOrdersTitle: 'My trips',
+          myOrdersSub: 'All active and completed rides',
+          noOrdersYet: 'No orders yet',
+          refresh: 'Refresh',
+          callDriver: 'Call',
+          cancelOrder: 'Cancel',
+          orderCancelled: 'Order cancelled',
+          status_new: 'Finding driver',
+          status_accepted: 'Driver assigned',
+          status_in_progress: 'In progress',
+          status_completed: 'Completed',
+          status_cancelled: 'Cancelled',
+          status_expired: 'Expired',
+          adminTitle: 'Admin Control',
+          adminLive: 'Live telemetry · refreshes every 15s',
+          admOverview: 'Overview',
+          admPayments: 'Receipts',
+          admDrivers: 'Drivers',
+          admOrders: 'Orders',
+          admSummaryTitle: 'Live pulse',
+          kpiTodayRevenue: 'Approved today',
+          kpiOnlineDrivers: 'Drivers online',
+          kpiPendingChecks: 'Pending receipts',
+          kpiActiveOrders: 'Active orders',
+          kpiOfflineSub: 'Offline',
+          kpiLiveWsSub: 'Live in app',
+          payToday: 'Today',
+          payWeek: '7 days',
+          payMonth: 'This month',
+          payTotal: 'Total approved',
+          payPending: 'Pending',
+          payAll: 'All',
+          payApproved: 'Approved',
+          payRejected: 'Rejected',
+          periodAll: 'All time',
+          periodToday: 'Today',
+          periodWeek: '7 days',
+          periodMonth: 'Month',
+          searchBtn: 'Search',
+          searchPayPh: 'Driver name, phone, car or #ID',
+          searchDrvPh: 'Name, phone, plate number...',
+          searchOrdPh: 'City, passenger or phone...',
+          viewReceipt: 'View receipt',
+          approveBtn: 'Approve',
+          rejectBtn: 'Reject',
+          amountOverridePh: 'Override amount (optional)',
+          noPayments: 'No payments found',
+          paymentApproved: 'Payment approved and balance credited',
+          paymentRejected: 'Payment rejected',
+          drvOnline: 'Online',
+          drvOffline: 'Offline',
+          drvAll: 'All',
+          drvOnlineLabel: 'Online',
+          drvOfflineLabel: 'Offline',
+          drvWsConnected: 'Active in app',
+          drvQuickTopup: '+ Balance',
+          noDrivers: 'No drivers found',
+          ordActive: 'Active',
+          ordNew: 'New',
+          ordAccepted: 'Accepted',
+          ordCompleted: 'Done',
+          ordCancelled: 'Cancelled',
+          noAdminOrders: 'No orders found',
+          close: 'Close',
+          receiptTitle: 'Payment receipt',
+          receiptLoading: 'Loading receipt...',
+          receiptError: 'Could not load receipt image',
+          topupTitle: 'Quick balance adjustment',
+          topupAmountLabel: 'Amount (UZS)',
+          topupNoteLabel: 'Note',
+          topupNoteDefault: 'Mini App admin top-up',
+          topupConfirmBtn: 'Update balance',
+          topupSuccess: 'Driver balance updated',
+          errSameCity: 'Origin and destination cities must differ',
+          errPhoneRequired: 'Please enter a valid phone number (+998...)',
+          errGeneric: 'Something went wrong. Please try again.',
+          personUnit: 'pax',
+          balanceLabel: 'Balance',
+        },
+      };
+
+      const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+      // Tokens live ONLY in memory (never localStorage).
+      const state = {
+        lang: localStorage.getItem('sarix_wa_lang') || 'uz',
+        dark: false,
+        token: null,
+        adminToken: null,
+        isAdmin: false,
+        user: null,
+        activeTab: 'book',
+        adminSubTab: 'overview',
+        cities: [],
+        routes: [],
+        booking: {
+          service_type: 'taxi',
+          from_city: 'Termiz',
+          to_city: 'Sariosiyo',
+          person_count: 1,
+          pickup_type: 'door',
+          front_seat: false,
+          female_only: false,
+          has_roof_rack: false,
+          departure_time: 'Hozir',
+        },
+        myOrders: [],
+        admPayStatus: 'pending',
+        admPayPeriod: 'all',
+        admPayQuery: '',
+        admDriverFilter: 'online',
+        admDriverQuery: '',
+        admOrderStatus: 'active',
+        admOrderQuery: '',
+        topupDriver: null,
+        receiptBlobUrl: null,
+        pollTimer: null,
+      };
+
+      function t(key) {
+        return (I18N[state.lang] && I18N[state.lang][key]) || I18N.uz[key] || key;
+      }
+
+      function esc(val) {
+        return String(val == null ? '' : val)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function fmtMoney(n) {
+        return Math.round(Number(n || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+      }
+
+      function fmtTime(iso) {
+        if (!iso) return '—';
+        try {
+          const d = new Date(iso);
+          if (isNaN(d.getTime())) return '—';
+          const pad = (x) => String(x).padStart(2, '0');
+          return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        } catch {
+          return '—';
+        }
+      }
+
+      function haptic(type) {
+        try {
+          if (!tg || !tg.HapticFeedback) return;
+          if (type === 'success' || type === 'error' || type === 'warning') {
+            tg.HapticFeedback.notificationOccurred(type);
+          } else {
+            tg.HapticFeedback.impactOccurred('light');
+          }
+        } catch {}
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+      }
+
+      function applyTheme(isDark) {
+        state.dark = isDark;
+        document.documentElement.classList.toggle('dark', isDark);
+        const btn = document.getElementById('themeBtn');
+        btn.innerHTML = isDark
+          ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>'
+          : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+        try {
+          if (tg && tg.setHeaderColor) {
+            tg.setHeaderColor(isDark ? '#111827' : '#FFFFFF');
+            tg.setBackgroundColor(isDark ? '#090E1A' : '#F4F6F9');
+          }
+        } catch {}
+      }
+
+      function applyTranslations() {
+        document.documentElement.lang = state.lang;
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          el.textContent = t(el.getAttribute('data-i18n'));
+        });
+        document.querySelectorAll('#langGroup .lang-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-lang') === state.lang);
+        });
+        document.getElementById('bootStatus').textContent = t('bootLoading');
+        document.getElementById('otTitle').textContent = t('outsideTitle');
+        document.getElementById('otSub').textContent = t('outsideSub');
+        document.getElementById('otLink').textContent = t('openInTelegram');
+        document.getElementById('pickupAddress').placeholder = t('addressPh');
+        document.getElementById('parcelRecipient').placeholder = t('parcelRecipientPh');
+        document.getElementById('orderNote').placeholder = t('notePh');
+        document.getElementById('submitOrderBtn').textContent = t('submitOrder');
+        document.getElementById('adminLiveSub').textContent = t('adminLive');
+        document.getElementById('admPaySearch').placeholder = t('searchPayPh');
+        document.getElementById('admDriverSearch').placeholder = t('searchDrvPh');
+        document.getElementById('admOrderSearch').placeholder = t('searchOrdPh');
+
+        renderTimePresets();
+        updateFare();
+        renderPassengerProfile();
+        renderMyOrders();
+      }
+
+      function renderTimePresets() {
+        const presets = [
+          { val: 'Hozir', key: 'timeNow' },
+          { val: '30 daqiqada', key: 'time30m' },
+          { val: '1 soatdan keyin', key: 'time1h' },
+          { val: 'Bugun kechqurun', key: 'timeEvening' },
+          { val: 'Ertaga ertalab', key: 'timeTomorrow' },
+        ];
+        const wrap = document.getElementById('timePresets');
+        wrap.innerHTML = presets
+          .map(
+            (p) =>
+              `<button type="button" class="preset-btn ${state.booking.departure_time === p.val ? 'active' : ''}" data-time="${esc(p.val)}">${esc(t(p.key))}</button>`
+          )
+          .join('');
+      }
+
+      async function apiFetch(url, options = {}, useAdmin = false) {
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+        const tok = useAdmin ? state.adminToken : state.token;
+        if (tok) headers['Authorization'] = `Bearer ${tok}`;
+        const res = await fetch(url, Object.assign({}, options, { headers }));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || t('errGeneric'));
+        }
+        return data;
+      }
+
+      function switchMainTab(tab) {
+        if (tab === 'admin' && !state.isAdmin) tab = 'book';
+        state.activeTab = tab;
+        document.getElementById('viewBook').classList.toggle('hidden', tab !== 'book');
+        document.getElementById('viewOrders').classList.toggle('hidden', tab !== 'orders');
+        document.getElementById('viewAdmin').classList.toggle('hidden', tab !== 'admin');
+        document.querySelectorAll('#bottomNav .nav-btn').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        });
+        if (tab === 'orders') loadMyOrders();
+        if (tab === 'admin') loadActiveAdminPane();
+      }
+
+      function switchAdminSubTab(sub) {
+        state.adminSubTab = sub;
+        document.querySelectorAll('#adminSubTabs .seg-btn').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-admintab') === sub);
+        });
+        document.getElementById('admPaneOverview').classList.toggle('hidden', sub !== 'overview');
+        document.getElementById('admPanePayments').classList.toggle('hidden', sub !== 'payments');
+        document.getElementById('admPaneDrivers').classList.toggle('hidden', sub !== 'drivers');
+        document.getElementById('admPaneOrders').classList.toggle('hidden', sub !== 'orders');
+        loadActiveAdminPane();
+      }
+
+      function loadActiveAdminPane() {
+        if (!state.isAdmin || !state.adminToken) return;
+        if (state.adminSubTab === 'overview') loadAdminOverview();
+        else if (state.adminSubTab === 'payments') loadAdminPayments();
+        else if (state.adminSubTab === 'drivers') loadAdminDrivers();
+        else if (state.adminSubTab === 'orders') loadAdminOrders();
+      }
+
+      // ================= PASSENGER BOOKING =================
+
+      async function loadRoutesAndCities() {
+        try {
+          const [citiesRes, routesRes] = await Promise.all([
+            fetch('/api/routes/cities').then((r) => r.json()),
+            fetch('/api/routes').then((r) => r.json()),
+          ]);
+          state.cities = Array.isArray(citiesRes.cities) ? citiesRes.cities : [];
+          state.routes = Array.isArray(routesRes.routes) ? routesRes.routes : [];
+        } catch {
+          state.cities = ['Termiz', 'Sariosiyo', 'Denov', 'Uzun', "Sharg'un", "Sho'rchi", "Qumqo'rg'on", "Jarqo'rg'on"];
+        }
+        const fromSel = document.getElementById('fromCity');
+        const toSel = document.getElementById('toCity');
+        const opts = state.cities.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        fromSel.innerHTML = opts;
+        toSel.innerHTML = opts;
+        if (state.cities.includes('Termiz')) state.booking.from_city = 'Termiz';
+        else if (state.cities[0]) state.booking.from_city = state.cities[0];
+        if (state.cities.includes('Sariosiyo')) state.booking.to_city = 'Sariosiyo';
+        else if (state.cities[1]) state.booking.to_city = state.cities[1];
+        fromSel.value = state.booking.from_city;
+        toSel.value = state.booking.to_city;
+        updateFare();
+        loadPitakRadar();
+      }
+
+      function updateFare() {
+        const fareEl = document.getElementById('fareDisplay');
+        if (state.booking.service_type === 'parcel') {
+          fareEl.textContent = t('negotiable');
+          return;
+        }
+        const route = state.routes.find(
+          (r) => r.from_city === state.booking.from_city && r.to_city === state.booking.to_city
+        );
+        if (!route) {
+          fareEl.textContent = '—';
+          return;
+        }
+        const price =
+          state.booking.service_type === 'full_car'
+            ? Number(route.full_car_price || route.price_per_person * 4)
+            : Number(route.price_per_person || 0) * Number(state.booking.person_count || 1);
+        fareEl.textContent = `${fmtMoney(price)} ${t('currency')}`;
+      }
+
+      async function loadPitakRadar() {
+        const from = state.booking.from_city;
+        const to = state.booking.to_city;
+        document.getElementById('radarRouteLabel').textContent = `${from} → ${to}`;
+        const box = document.getElementById('radarMetrics');
+        if (!from || !to || from === to) {
+          box.textContent = '—';
+          return;
+        }
+        try {
+          const data = await fetch(
+            `/api/routes/live-stats?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+          ).then((r) => r.json());
+          const parts = [
+            `<span>${esc(t('radarDrivers'))}: <strong>${esc(data.online_drivers ?? 0)}</strong></span>`,
+            `<span>${esc(t('radarFilling'))}: <strong>${esc(data.filling_cars ?? 0)}</strong></span>`,
+            `<span>${esc(t('radarSeats'))}: <strong>${esc(data.free_seats_in_filling_cars ?? 0)}</strong></span>`,
+          ];
+          if (data.front_seat_available) {
+            parts.push(`<span style="color:var(--success);font-weight:700;">${esc(t('radarFrontOpen'))}</span>`);
+          }
+          box.innerHTML = parts.join('');
+        } catch {
+          box.textContent = '—';
+        }
+      }
+
+      function renderPassengerProfile() {
+        const el = document.getElementById('passengerProfileSummary');
+        if (!state.user) return;
+        const fullName = `${state.user.first_name || ''} ${state.user.last_name || ''}`.trim() || 'Sarix Go';
+        const phone = state.user.phone || '—';
+        const bonus = `${fmtMoney(state.user.bonus_balance || 0)} ${t('currency')}`;
+        el.innerHTML = `
+          <span style="color:var(--text);font-weight:700;">${esc(fullName)}</span>
+          <span class="meta-sep">·</span>
+          <span class="mono">${esc(phone)}</span>
+          <span class="meta-sep">·</span>
+          <span>${esc(t('bonusWallet'))}: <strong class="mono" style="color:var(--accent);">${esc(bonus)}</strong></span>
+        `;
+        document.getElementById('phoneCaptureBlock').classList.toggle('hidden', Boolean(state.user.has_phone));
+      }
+
+      async function loadMyOrders() {
+        if (!state.token) return;
+        try {
+          const res = await apiFetch('/api/orders/my');
+          state.myOrders = Array.isArray(res.orders) ? res.orders : [];
+          renderMyOrders();
+        } catch {}
+      }
+
+      function renderOrderCardHtml(o, showCancel) {
+        const statusKey = `status_${o.status}`;
+        const statusLabel = t(statusKey);
+        const priceTxt = o.service_type === 'parcel' || !o.price ? t('negotiable') : `${fmtMoney(o.payable ?? o.price)} ${t('currency')}`;
+        const svcTxt =
+          o.service_type === 'parcel'
+            ? t('svcParcel')
+            : o.service_type === 'full_car'
+              ? t('svcFullCar')
+              : `${o.person_count || 1} ${t('personUnit')}`;
+        const drvInfo = o.driver
+          ? `<div class="meta-line mt-12">
+               <span style="color:var(--text);font-weight:700;">${esc(o.driver.name || '')}</span>
+               ${o.driver.car_model ? `<span class="meta-sep">·</span><span>${esc(o.driver.car_model)}</span>` : ''}
+               ${o.driver.car_number ? `<span class="meta-sep">·</span><span class="mono">${esc(o.driver.car_number)}</span>` : ''}
+             </div>`
+          : '';
+        const actions = [];
+        if (o.driver && o.driver.phone && ['accepted', 'in_progress'].includes(o.status)) {
+          actions.push(`<a class="btn-success" href="tel:${esc(o.driver.phone)}">${esc(t('callDriver'))}</a>`);
+        }
+        if (showCancel && ['new', 'accepted'].includes(o.status)) {
+          actions.push(`<button type="button" class="btn-danger" data-cancel-order="${esc(o.id)}">${esc(t('cancelOrder'))}</button>`);
+        }
+        return `
+          <div class="row-card">
+            <div class="row-head">
+              <div>
+                <div class="row-title">${esc(o.from_city)} → ${esc(o.to_city)}</div>
+                <div class="meta-line">
+                  <span class="mono">#${esc(o.id)}</span>
+                  <span class="meta-sep">·</span>
+                  <span>${esc(svcTxt)}</span>
+                  <span class="meta-sep">·</span>
+                  <span>${esc(o.departure_time || 'Hozir')}</span>
+                  <span class="meta-sep">·</span>
+                  <span class="mono">${esc(fmtTime(o.created_at))}</span>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div class="mono" style="font-weight:700;font-size:15px;">${esc(priceTxt)}</div>
+                <div class="status-text status-${esc(o.status)}" style="font-size:12px;">${esc(statusLabel)}</div>
+              </div>
+            </div>
+            ${o.from_address ? `<div class="meta-line">${esc(o.from_address)}</div>` : ''}
+            ${drvInfo}
+            ${actions.length ? `<div class="row-actions">${actions.join('')}</div>` : ''}
+          </div>
+        `;
+      }
+
+      function renderMyOrders() {
+        const active = state.myOrders.find((o) => ['new', 'accepted', 'in_progress'].includes(o.status));
+        const activeBody = document.getElementById('activeOrderBody');
+        if (active) {
+          activeBody.className = '';
+          activeBody.innerHTML = renderOrderCardHtml(active, true);
+        } else {
+          activeBody.className = 'empty-state';
+          activeBody.textContent = t('noActiveOrder');
+        }
+
+        const list = document.getElementById('myOrdersList');
+        if (!state.myOrders.length) {
+          list.innerHTML = `<div class="card empty-state">${esc(t('noOrdersYet'))}</div>`;
+          return;
+        }
+        list.innerHTML = state.myOrders.map((o) => renderOrderCardHtml(o, true)).join('');
+      }
+
+      async function handleCreateOrder() {
+        if (state.booking.from_city === state.booking.to_city) {
+          showToast(t('errSameCity'));
+          haptic('error');
+          return;
+        }
+        const btn = document.getElementById('submitOrderBtn');
+        btn.disabled = true;
+        btn.textContent = t('submitting');
+        try {
+          if (!state.user || !state.user.has_phone) {
+            const phoneVal = document.getElementById('userPhoneInput').value.trim();
+            if (!phoneVal || phoneVal.replace(/\D/g, '').length < 9) {
+              showToast(t('errPhoneRequired'));
+              haptic('error');
+              return;
+            }
+            const saved = await apiFetch('/api/webapp/phone', {
+              method: 'POST',
+              body: JSON.stringify({ phone: phoneVal, first_name: state.user ? state.user.first_name : '' }),
+            });
+            if (saved.token) state.token = saved.token;
+            if (saved.user) state.user = saved.user;
+            renderPassengerProfile();
+          }
+
+          const payload = {
+            service_type: state.booking.service_type,
+            from_city: state.booking.from_city,
+            to_city: state.booking.to_city,
+            person_count: state.booking.service_type === 'taxi' ? state.booking.person_count : 1,
+            pickup_type: state.booking.pickup_type,
+            front_seat: state.booking.front_seat,
+            female_only: state.booking.female_only,
+            has_roof_rack: state.booking.has_roof_rack,
+            departure_time: state.booking.departure_time,
+            from_address: document.getElementById('pickupAddress').value.trim(),
+            note: document.getElementById('orderNote').value.trim(),
+            source: 'telegram_miniapp',
+          };
+          if (state.booking.service_type === 'parcel') {
+            payload.parcel_recipient_name = document.getElementById('parcelRecipient').value.trim();
+            payload.parcel_recipient_phone = document.getElementById('parcelPhone').value.trim();
+          }
+
+          await apiFetch('/api/orders', { method: 'POST', body: JSON.stringify(payload) });
+          haptic('success');
+          showToast(t('orderCreated'));
+          document.getElementById('orderNote').value = '';
+          await loadMyOrders();
+          loadPitakRadar();
+        } catch (err) {
+          haptic('error');
+          showToast(err.message || t('errGeneric'));
+        } finally {
+          btn.disabled = false;
+          btn.textContent = t('submitOrder');
+        }
+      }
+
+      async function handleCancelOrder(orderId) {
+        try {
+          await apiFetch(`/api/orders/${orderId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+          haptic('warning');
+          showToast(t('orderCancelled'));
+          await loadMyOrders();
+        } catch (err) {
+          showToast(err.message || t('errGeneric'));
+        }
+      }
+
+      // ================= ADMIN COMMAND CENTER =================
+
+      async function loadAdminOverview() {
+        try {
+          const data = await apiFetch('/api/webapp/admin/overview', {}, true);
+          const ps = data.payments_summary || {};
+          const pc = data.payments_counts || {};
+          const dc = data.drivers_counts || {};
+          const st = data.stats || {};
+
+          const activeOrdersCount =
+            Number(st.orders_new || 0) + Number(st.orders_accepted || 0) + Number(st.orders_in_progress || 0);
+
+          document.getElementById('admKpiGrid').innerHTML = `
+            <div class="kpi-card">
+              <div class="kpi-label">${esc(t('kpiTodayRevenue'))}</div>
+              <div class="kpi-value">${esc(fmtMoney(ps.today_total || 0))}</div>
+              <div class="kpi-sub">${esc(ps.today_count || 0)} · ${esc(t('currency'))}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">${esc(t('kpiOnlineDrivers'))}</div>
+              <div class="kpi-value" style="color:var(--success);">${esc(dc.online || 0)}</div>
+              <div class="kpi-sub">${esc(t('kpiOfflineSub'))}: ${esc(dc.offline || 0)} · ${esc(t('kpiLiveWsSub'))}: ${esc(dc.ws_live || 0)}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">${esc(t('kpiPendingChecks'))}</div>
+              <div class="kpi-value" style="color:${(pc.pending || 0) > 0 ? 'var(--warn)' : 'var(--text)'};">${esc(pc.pending || 0)}</div>
+              <div class="kpi-sub">${esc(t('payApproved'))}: ${esc(pc.approved || 0)}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">${esc(t('kpiActiveOrders'))}</div>
+              <div class="kpi-value" style="color:var(--accent);">${esc(activeOrdersCount)}</div>
+              <div class="kpi-sub">${esc(t('ordNew'))}: ${esc(st.orders_new || 0)} · ${esc(t('ordAccepted'))}: ${esc(st.orders_accepted || 0)}</div>
+            </div>
+          `;
+
+          document.getElementById('admSummaryRows').innerHTML = `
+            <div class="meta-line">
+              <span>${esc(t('payWeek'))}: <strong class="mono" style="color:var(--text);">${esc(fmtMoney(ps.week_total || 0))} ${esc(t('currency'))}</strong> (${esc(ps.week_count || 0)})</span>
+              <span class="meta-sep">·</span>
+              <span>${esc(t('payMonth'))}: <strong class="mono" style="color:var(--text);">${esc(fmtMoney(ps.month_total || 0))} ${esc(t('currency'))}</strong> (${esc(ps.month_count || 0)})</span>
+            </div>
+            <div class="meta-line">
+              <span>${esc(t('payTotal'))}: <strong class="mono" style="color:var(--accent);">${esc(fmtMoney(ps.all_approved_total || 0))} ${esc(t('currency'))}</strong></span>
+              <span class="meta-sep">·</span>
+              <span>${esc(t('admDrivers'))}: <strong class="mono" style="color:var(--text);">${esc(dc.total || 0)}</strong></span>
+            </div>
+          `;
+        } catch (err) {
+          showToast(err.message || t('errGeneric'));
+        }
+      }
+
+      async function loadAdminPayments() {
+        const list = document.getElementById('admPaymentsList');
+        try {
+          const qs = new URLSearchParams({
+            status: state.admPayStatus,
+            period: state.admPayPeriod,
+            q: state.admPayQuery,
+            per_page: '30',
+          });
+          const data = await apiFetch(`/api/webapp/admin/payments?${qs}`, {}, true);
+          const s = data.summary || {};
+          document.getElementById('admPayStatsGrid').innerHTML = `
+            <div class="kpi-card"><div class="kpi-label">${esc(t('payToday'))}</div><div class="kpi-value">${esc(fmtMoney(s.today_total || 0))}</div><div class="kpi-sub">${esc(s.today_count || 0)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">${esc(t('payWeek'))}</div><div class="kpi-value">${esc(fmtMoney(s.week_total || 0))}</div><div class="kpi-sub">${esc(s.week_count || 0)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">${esc(t('payMonth'))}</div><div class="kpi-value">${esc(fmtMoney(s.month_total || 0))}</div><div class="kpi-sub">${esc(s.month_count || 0)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">${esc(t('payTotal'))}</div><div class="kpi-value">${esc(fmtMoney(s.all_approved_total || 0))}</div><div class="kpi-sub">${esc(s.all_approved_count || 0)}</div></div>
+          `;
+          const items = data.items || [];
+          if (!items.length) {
+            list.innerHTML = `<div class="card empty-state">${esc(t('noPayments'))}</div>`;
+            return;
+          }
+          list.innerHTML = items
+            .map((p) => {
+              const stClass = p.status === 'approved' ? 'status-approved' : p.status === 'pending' ? 'status-new' : 'status-rejected';
+              const stLabel = p.status === 'approved' ? t('payApproved') : p.status === 'pending' ? t('payPending') : t('payRejected');
+              const isPending = p.status === 'pending';
+              return `
+                <div class="row-card">
+                  <div class="row-head">
+                    <div>
+                      <div class="row-title">${esc(p.driver_name || `Driver #${p.driver_id || ''}`)}</div>
+                      <div class="meta-line">
+                        <span class="mono">#${esc(p.id)}</span>
+                        <span class="meta-sep">·</span>
+                        <span class="mono">${esc(p.driver_phone || '—')}</span>
+                        ${p.driver_car ? `<span class="meta-sep">·</span><span>${esc(p.driver_car)}</span>` : ''}
+                      </div>
+                      <div class="meta-line" style="margin-top:2px;">
+                        <span class="mono">${esc(fmtTime(p.created_at))}</span>
+                        ${p.processed_at ? `<span class="meta-sep">·</span><span class="mono">${esc(fmtTime(p.processed_at))}</span>` : ''}
+                      </div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div class="mono" style="font-weight:700;font-size:15.5px;">${esc(fmtMoney(p.amount))} ${esc(t('currency'))}</div>
+                      <div class="status-text ${stClass}" style="font-size:12px;">${esc(stLabel)}</div>
+                    </div>
+                  </div>
+                  ${isPending ? `<div class="mt-12"><input class="input mono" type="number" step="1000" id="payAmt_${esc(p.id)}" placeholder="${esc(t('amountOverridePh'))}" value="${p.amount > 0 ? esc(p.amount) : ''}"></div>` : ''}
+                  <div class="row-actions">
+                    ${p.has_receipt ? `<button type="button" class="btn-secondary" data-view-receipt="${esc(p.id)}">${esc(t('viewReceipt'))}</button>` : ''}
+                    ${isPending ? `<button type="button" class="btn-success" data-approve-pay="${esc(p.id)}">${esc(t('approveBtn'))}</button>` : ''}
+                    ${isPending ? `<button type="button" class="btn-danger" data-reject-pay="${esc(p.id)}">${esc(t('rejectBtn'))}</button>` : ''}
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        } catch (err) {
+          list.innerHTML = `<div class="card empty-state">${esc(err.message || t('errGeneric'))}</div>`;
+        }
+      }
+
+      async function openReceiptModal(paymentId) {
+        const modal = document.getElementById('receiptModal');
+        const body = document.getElementById('receiptModalBody');
+        document.getElementById('receiptModalTitle').textContent = `${t('receiptTitle')} #${paymentId}`;
+        body.innerHTML = `<div class="empty-state">${esc(t('receiptLoading'))}</div>`;
+        modal.classList.add('open');
+
+        if (state.receiptBlobUrl) {
+          URL.revokeObjectURL(state.receiptBlobUrl);
+          state.receiptBlobUrl = null;
+        }
+        try {
+          const res = await fetch(`/api/webapp/admin/payments/${paymentId}/receipt`, {
+            headers: { Authorization: `Bearer ${state.adminToken}` },
+          });
+          if (!res.ok) throw new Error('fetch_failed');
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          state.receiptBlobUrl = url;
+          body.innerHTML = `<img class="receipt-img" src="${url}" alt="Receipt #${esc(paymentId)}">`;
+        } catch {
+          body.innerHTML = `<div class="empty-state">${esc(t('receiptError'))}</div>`;
+        }
+      }
+
+      async function handleApprovePayment(paymentId) {
+        const inputEl = document.getElementById(`payAmt_${paymentId}`);
+        const raw = inputEl ? inputEl.value.trim() : '';
+        const body = raw ? { amount: Number(raw) } : {};
+        try {
+          await apiFetch(`/api/webapp/admin/payments/${paymentId}/approve`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+          }, true);
+          haptic('success');
+          showToast(t('paymentApproved'));
+          loadAdminPayments();
+        } catch (err) {
+          haptic('error');
+          showToast(err.message || t('errGeneric'));
+        }
+      }
+
+      async function handleRejectPayment(paymentId) {
+        try {
+          await apiFetch(`/api/webapp/admin/payments/${paymentId}/reject`, {
+            method: 'POST',
+            body: JSON.stringify({}),
+          }, true);
+          haptic('warning');
+          showToast(t('paymentRejected'));
+          loadAdminPayments();
+        } catch (err) {
+          haptic('error');
+          showToast(err.message || t('errGeneric'));
+        }
+      }
+
+      async function loadAdminDrivers() {
+        const list = document.getElementById('admDriversList');
+        try {
+          const qs = new URLSearchParams({
+            filter: state.admDriverFilter,
+            q: state.admDriverQuery,
+            per_page: '40',
+          });
+          const data = await apiFetch(`/api/webapp/admin/drivers?${qs}`, {}, true);
+          const pr = data.presence || {};
+          document.getElementById('admDriversKpi').innerHTML = `
+            <div class="kpi-card"><div class="kpi-label">${esc(t('drvOnline'))}</div><div class="kpi-value" style="color:var(--success);">${esc(pr.verified_online || 0)}</div><div class="kpi-sub">${esc(t('kpiLiveWsSub'))}: ${esc(pr.ws_connected_online || pr.ws_connected || 0)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">${esc(t('drvOffline'))}</div><div class="kpi-value" style="color:var(--danger);">${esc(pr.verified_offline || 0)}</div><div class="kpi-sub">${esc(t('drvAll'))}: ${esc(pr.total_drivers || 0)}</div></div>
+          `;
+          const items = data.items || [];
+          if (!items.length) {
+            list.innerHTML = `<div class="card empty-state">${esc(t('noDrivers'))}</div>`;
+            return;
+          }
+          list.innerHTML = items
+            .map((d) => {
+              const name = `${d.first_name || ''} ${d.last_name || ''}`.trim() || `#${d.id}`;
+              const isOn = Boolean(d.is_online);
+              const car = [d.car_model, d.car_number].filter(Boolean).join(' · ');
+              return `
+                <div class="row-card">
+                  <div class="row-head">
+                    <div>
+                      <div class="row-title">${esc(name)}</div>
+                      <div class="meta-line">
+                        <span class="mono">${esc(d.phone || '—')}</span>
+                        ${car ? `<span class="meta-sep">·</span><span>${esc(car)}</span>` : ''}
+                      </div>
+                      <div class="meta-line" style="margin-top:2px;">
+                        <span class="status-text ${isOn ? 'status-online' : 'status-offline'}">${esc(isOn ? t('drvOnlineLabel') : t('drvOfflineLabel'))}</span>
+                        ${d.ws_connected ? `<span class="meta-sep">·</span><span style="color:var(--accent);font-weight:700;">${esc(t('drvWsConnected'))}</span>` : ''}
+                        <span class="meta-sep">·</span>
+                        <span class="mono">${esc(fmtTime(d.last_active))}</span>
+                      </div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div class="mono" style="font-weight:700;font-size:15px;">${esc(fmtMoney(d.balance || 0))}</div>
+                      <div style="font-size:11.5px;color:var(--text-muted);">${esc(t('balanceLabel'))}</div>
+                    </div>
+                  </div>
+                  <div class="row-actions">
+                    ${d.phone ? `<a class="btn-secondary" href="tel:${esc(d.phone)}">${esc(t('callDriver'))}</a>` : ''}
+                    <button type="button" class="btn-secondary" data-topup-driver='${esc(JSON.stringify({ id: d.id, name, phone: d.phone || '', balance: d.balance || 0 }))}'>${esc(t('drvQuickTopup'))}</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        } catch (err) {
+          list.innerHTML = `<div class="card empty-state">${esc(err.message || t('errGeneric'))}</div>`;
+        }
+      }
+
+      function openTopupModal(drv) {
+        state.topupDriver = drv;
+        document.getElementById('topupModalTitle').textContent = t('topupTitle');
+        document.getElementById('topupDriverMeta').textContent = `${drv.name} · ${drv.phone} · ${t('balanceLabel')}: ${fmtMoney(drv.balance)} ${t('currency')}`;
+        document.getElementById('topupAmountInput').value = '20000';
+        document.getElementById('topupNoteInput').value = t('topupNoteDefault');
+        const presets = [10000, 20000, 50000, 100000];
+        document.getElementById('topupQuickAmounts').innerHTML = presets
+          .map((a) => `<button type="button" class="preset-btn mono" data-quick-amt="${a}">+${fmtMoney(a)}</button>`)
+          .join('');
+        document.getElementById('topupModal').classList.add('open');
+      }
+
+      async function handleConfirmTopup() {
+        if (!state.topupDriver) return;
+        const amount = Number(document.getElementById('topupAmountInput').value || 0);
+        const note = document.getElementById('topupNoteInput').value.trim();
+        if (!amount) return;
+        const btn = document.getElementById('confirmTopupBtn');
+        btn.disabled = true;
+        try {
+          await apiFetch(`/api/webapp/admin/drivers/${state.topupDriver.id}/topup`, {
+            method: 'POST',
+            body: JSON.stringify({ amount, note }),
+          }, true);
+          haptic('success');
+          showToast(t('topupSuccess'));
+          document.getElementById('topupModal').classList.remove('open');
+          loadAdminDrivers();
+        } catch (err) {
+          haptic('error');
+          showToast(err.message || t('errGeneric'));
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      async function loadAdminOrders() {
+        const list = document.getElementById('admOrdersList');
+        try {
+          const qs = new URLSearchParams({
+            status: state.admOrderStatus,
+            q: state.admOrderQuery,
+            per_page: '30',
+          });
+          const data = await apiFetch(`/api/webapp/admin/orders?${qs}`, {}, true);
+          const items = data.items || [];
+          if (!items.length) {
+            list.innerHTML = `<div class="card empty-state">${esc(t('noAdminOrders'))}</div>`;
+            return;
+          }
+          list.innerHTML = items
+            .map((o) => {
+              const priceTxt = o.service_type === 'parcel' || !o.price ? t('negotiable') : `${fmtMoney(o.price)} ${t('currency')}`;
+              return `
+                <div class="row-card">
+                  <div class="row-head">
+                    <div>
+                      <div class="row-title">${esc(o.from_city)} → ${esc(o.to_city)}</div>
+                      <div class="meta-line">
+                        <span class="mono">#${esc(o.id)}</span>
+                        <span class="meta-sep">·</span>
+                        <span>${esc(o.passenger_name || '—')}</span>
+                        <span class="meta-sep">·</span>
+                        <span class="mono">${esc(o.passenger_phone || '—')}</span>
+                      </div>
+                      <div class="meta-line" style="margin-top:2px;">
+                        <span class="mono">${esc(fmtTime(o.created_at))}</span>
+                        ${o.driver_name ? `<span class="meta-sep">·</span><span>${esc(o.driver_name)} ${o.driver_car_number ? `(${esc(o.driver_car_number)})` : ''}</span>` : ''}
+                      </div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div class="mono" style="font-weight:700;font-size:15px;">${esc(priceTxt)}</div>
+                      <div class="status-text status-${esc(o.status)}" style="font-size:12px;">${esc(t(`status_${o.status}`))}</div>
+                    </div>
+                  </div>
+                  ${o.passenger_phone ? `<div class="row-actions"><a class="btn-secondary" href="tel:${esc(o.passenger_phone)}">${esc(t('callDriver'))}</a></div>` : ''}
+                </div>
+              `;
+            })
+            .join('');
+        } catch (err) {
+          list.innerHTML = `<div class="card empty-state">${esc(err.message || t('errGeneric'))}</div>`;
+        }
+      }
+
+      // ================= EVENT WIRING =================
+
+      function wireEvents() {
+        document.getElementById('langGroup').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-lang]');
+          if (!btn) return;
+          state.lang = btn.getAttribute('data-lang');
+          localStorage.setItem('sarix_wa_lang', state.lang);
+          haptic('light');
+          applyTranslations();
+          if (state.activeTab === 'admin') loadActiveAdminPane();
+        });
+
+        document.getElementById('themeBtn').addEventListener('click', () => {
+          const next = !state.dark;
+          localStorage.setItem('sarix_wa_theme', next ? 'dark' : 'light');
+          haptic('light');
+          applyTheme(next);
+        });
+
+        document.getElementById('bottomNav').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-tab]');
+          if (!btn) return;
+          haptic('light');
+          switchMainTab(btn.getAttribute('data-tab'));
+        });
+
+        // Booking controls
+        document.getElementById('serviceSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-service]');
+          if (!btn) return;
+          const svc = btn.getAttribute('data-service');
+          state.booking.service_type = svc;
+          document.querySelectorAll('#serviceSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          document.getElementById('seatsBlock').classList.toggle('hidden', svc !== 'taxi');
+          document.getElementById('optionsBlock').classList.toggle('hidden', svc === 'parcel');
+          document.getElementById('parcelBlock').classList.toggle('hidden', svc !== 'parcel');
+          haptic('light');
+          updateFare();
+        });
+
+        document.getElementById('fromCity').addEventListener('change', (e) => {
+          state.booking.from_city = e.target.value;
+          updateFare();
+          loadPitakRadar();
+        });
+
+        document.getElementById('toCity').addEventListener('change', (e) => {
+          state.booking.to_city = e.target.value;
+          updateFare();
+          loadPitakRadar();
+        });
+
+        document.getElementById('swapCitiesBtn').addEventListener('click', () => {
+          const tmp = state.booking.from_city;
+          state.booking.from_city = state.booking.to_city;
+          state.booking.to_city = tmp;
+          document.getElementById('fromCity').value = state.booking.from_city;
+          document.getElementById('toCity').value = state.booking.to_city;
+          haptic('light');
+          updateFare();
+          loadPitakRadar();
+        });
+
+        document.getElementById('seatsRow').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-seats]');
+          if (!btn) return;
+          state.booking.person_count = Number(btn.getAttribute('data-seats'));
+          document.querySelectorAll('#seatsRow .seat-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          haptic('light');
+          updateFare();
+        });
+
+        document.getElementById('pickupSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pickup]');
+          if (!btn) return;
+          state.booking.pickup_type = btn.getAttribute('data-pickup');
+          document.querySelectorAll('#pickupSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          haptic('light');
+        });
+
+        const toggleOpt = (id, key, markId) => {
+          document.getElementById(id).addEventListener('click', () => {
+            state.booking[key] = !state.booking[key];
+            document.getElementById(id).classList.toggle('active', state.booking[key]);
+            document.getElementById(markId).textContent = state.booking[key] ? '✓' : '';
+            haptic('light');
+          });
+        };
+        toggleOpt('optFrontSeat', 'front_seat', 'optFrontSeatMark');
+        toggleOpt('optFemale', 'female_only', 'optFemaleMark');
+        toggleOpt('optRack', 'has_roof_rack', 'optRackMark');
+
+        document.getElementById('timePresets').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-time]');
+          if (!btn) return;
+          state.booking.departure_time = btn.getAttribute('data-time');
+          renderTimePresets();
+          haptic('light');
+        });
+
+        document.getElementById('submitOrderBtn').addEventListener('click', handleCreateOrder);
+        document.getElementById('refreshMyOrdersBtn').addEventListener('click', () => { haptic('light'); loadMyOrders(); });
+        document.getElementById('refreshHistoryBtn').addEventListener('click', () => { haptic('light'); loadMyOrders(); });
+
+        document.getElementById('mainRoot').addEventListener('click', (e) => {
+          const cancelBtn = e.target.closest('[data-cancel-order]');
+          if (cancelBtn) {
+            handleCancelOrder(cancelBtn.getAttribute('data-cancel-order'));
+            return;
+          }
+          const receiptBtn = e.target.closest('[data-view-receipt]');
+          if (receiptBtn) {
+            openReceiptModal(receiptBtn.getAttribute('data-view-receipt'));
+            return;
+          }
+          const appBtn = e.target.closest('[data-approve-pay]');
+          if (appBtn) {
+            handleApprovePayment(appBtn.getAttribute('data-approve-pay'));
+            return;
+          }
+          const rejBtn = e.target.closest('[data-reject-pay]');
+          if (rejBtn) {
+            handleRejectPayment(rejBtn.getAttribute('data-reject-pay'));
+            return;
+          }
+          const topupBtn = e.target.closest('[data-topup-driver]');
+          if (topupBtn) {
+            try {
+              openTopupModal(JSON.parse(topupBtn.getAttribute('data-topup-driver')));
+            } catch {}
+          }
+        });
+
+        // Admin sub-tabs & filters
+        document.getElementById('adminRefreshBtn').addEventListener('click', () => { haptic('light'); loadActiveAdminPane(); });
+        document.getElementById('adminSubTabs').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-admintab]');
+          if (!btn) return;
+          haptic('light');
+          switchAdminSubTab(btn.getAttribute('data-admintab'));
+        });
+
+        document.getElementById('admPayStatusSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pstatus]');
+          if (!btn) return;
+          state.admPayStatus = btn.getAttribute('data-pstatus');
+          document.querySelectorAll('#admPayStatusSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          loadAdminPayments();
+        });
+
+        document.getElementById('admPayPeriodSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pperiod]');
+          if (!btn) return;
+          state.admPayPeriod = btn.getAttribute('data-pperiod');
+          document.querySelectorAll('#admPayPeriodSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          loadAdminPayments();
+        });
+
+        document.getElementById('admPaySearchBtn').addEventListener('click', () => {
+          state.admPayQuery = document.getElementById('admPaySearch').value.trim();
+          loadAdminPayments();
+        });
+
+        document.getElementById('admDriverFilterSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-dfilter]');
+          if (!btn) return;
+          state.admDriverFilter = btn.getAttribute('data-dfilter');
+          document.querySelectorAll('#admDriverFilterSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          loadAdminDrivers();
+        });
+
+        document.getElementById('admDriverSearchBtn').addEventListener('click', () => {
+          state.admDriverQuery = document.getElementById('admDriverSearch').value.trim();
+          loadAdminDrivers();
+        });
+
+        document.getElementById('admOrderStatusSeg').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-ostatus]');
+          if (!btn) return;
+          state.admOrderStatus = btn.getAttribute('data-ostatus');
+          document.querySelectorAll('#admOrderStatusSeg .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          loadAdminOrders();
+        });
+
+        document.getElementById('admOrderSearchBtn').addEventListener('click', () => {
+          state.admOrderQuery = document.getElementById('admOrderSearch').value.trim();
+          loadAdminOrders();
+        });
+
+        // Modals
+        document.getElementById('closeReceiptBtn').addEventListener('click', () => {
+          document.getElementById('receiptModal').classList.remove('open');
+        });
+        document.getElementById('receiptModal').addEventListener('click', (e) => {
+          if (e.target.id === 'receiptModal') e.target.classList.remove('open');
+        });
+        document.getElementById('closeTopupBtn').addEventListener('click', () => {
+          document.getElementById('topupModal').classList.remove('open');
+        });
+        document.getElementById('topupModal').addEventListener('click', (e) => {
+          if (e.target.id === 'topupModal') e.target.classList.remove('open');
+        });
+        document.getElementById('topupQuickAmounts').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-quick-amt]');
+          if (!btn) return;
+          document.getElementById('topupAmountInput').value = btn.getAttribute('data-quick-amt');
+          haptic('light');
+        });
+        document.getElementById('confirmTopupBtn').addEventListener('click', handleConfirmTopup);
+      }
+
+      // ================= BOOTSTRAP =================
+
+      async function boot() {
+        wireEvents();
+
+        // Sync initial theme with Telegram or saved preference
+        const savedTheme = localStorage.getItem('sarix_wa_theme');
+        const initialDark = savedTheme
+          ? savedTheme === 'dark'
+          : tg && tg.colorScheme === 'dark';
+        applyTheme(initialDark);
+
+        if (tg) {
+          try {
+            tg.ready();
+            tg.expand();
+          } catch {}
+        }
+
+        const initData = tg && tg.initData ? tg.initData : '';
+        if (!initData) {
+          applyTranslations();
+          document.getElementById('bootLoader').classList.add('hidden');
+          document.getElementById('outsideTelegramView').classList.remove('hidden');
+          return;
+        }
+
+        // Auto-detect Telegram language on first visit
+        if (!localStorage.getItem('sarix_wa_lang') && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+          const lc = String(tg.initDataUnsafe.user.language_code || '').toLowerCase();
+          if (lc.startsWith('ru')) state.lang = 'ru';
+          else if (lc.startsWith('en')) state.lang = 'en';
+          else state.lang = 'uz';
+        }
+        applyTranslations();
+
+        try {
+          const auth = await apiFetch('/api/webapp/auth', {
+            method: 'POST',
+            body: JSON.stringify({ init_data: initData }),
+          });
+          state.token = auth.token;
+          state.adminToken = auth.admin_token || null;
+          state.isAdmin = Boolean(auth.is_admin && auth.admin_token);
+          state.user = auth.user;
+
+          document.getElementById('bootLoader').classList.add('hidden');
+          document.getElementById('bottomNav').classList.remove('hidden');
+          document.getElementById('navAdmin').classList.toggle('hidden', !state.isAdmin);
+
+          renderPassengerProfile();
+          await Promise.all([loadRoutesAndCities(), loadMyOrders()]);
+
+          const urlTab = new URLSearchParams(window.location.search).get('tab');
+          if ((urlTab === 'admin' || auth.start_param === 'admin') && state.isAdmin) {
+            switchMainTab('admin');
+          } else {
+            switchMainTab('book');
+          }
+
+          // Background live polling: keeps active order & admin live stats fresh
+          state.pollTimer = setInterval(() => {
+            if (document.hidden) return;
+            if (state.activeTab === 'admin' && state.isAdmin) {
+              loadActiveAdminPane();
+            } else {
+              const hasActive = state.myOrders.some((o) => ['new', 'accepted', 'in_progress'].includes(o.status));
+              if (hasActive) loadMyOrders();
+              if (state.activeTab === 'book') loadPitakRadar();
+            }
+          }, 15000);
+        } catch (err) {
+          document.getElementById('bootLoader').classList.add('hidden');
+          document.getElementById('outsideTelegramView').classList.remove('hidden');
+          document.getElementById('otSub').textContent = err.message || t('outsideSub');
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

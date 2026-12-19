@@ -8,11 +8,13 @@ from telegram import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
-from app import car_models
+from app import car_models, config
 
 # Button labels (single source so handlers match on the same strings the keyboard uses).
+BTN_MINI_APP = "🚀 Sarix Go Mini App"
 BTN_ORDER_TAXI = "🚕 Taksi buyurtma qilish"
 BTN_BECOME_DRIVER = "👨‍✈️ Haydovchi bo'lish"
 BTN_CABINET = "💳 Kabinet (Balans)"
@@ -24,6 +26,7 @@ BTN_SHARE_LOCATION = "📍 Lokatsiyani yuborish"
 BTN_OTHER_MODEL = "✏️ Boshqa model"
 
 # Admin menu labels.
+BTN_ADMIN_MINI_APP = "🛡 Admin Mini App (Jonli)"
 BTN_ADMIN_ONLINE = "🟢 Onlayn / Oflayn"
 BTN_ADMIN_PAYMENTS = "💳 To'lovlar tarixi"
 BTN_ADMIN_STATS = "📊 Statistika"
@@ -37,30 +40,37 @@ BTN_ADMIN_BACK = "🔙 Foydalanuvchi menyusi"
 
 
 def main_menu() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        [
-            [KeyboardButton(BTN_ORDER_TAXI)],
-            [KeyboardButton(BTN_BECOME_DRIVER), KeyboardButton(BTN_CABINET)],
-            [KeyboardButton(BTN_GUIDE)],
-        ],
-        resize_keyboard=True,
-    )
+    rows = []
+    if config.WEBAPP_URL:
+        rows.append([KeyboardButton(BTN_MINI_APP, web_app=WebAppInfo(url=config.WEBAPP_URL))])
+    rows.extend([
+        [KeyboardButton(BTN_ORDER_TAXI)],
+        [KeyboardButton(BTN_BECOME_DRIVER), KeyboardButton(BTN_CABINET)],
+        [KeyboardButton(BTN_GUIDE)],
+    ])
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
 def admin_menu() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        [
-            [KeyboardButton(BTN_ADMIN_ONLINE), KeyboardButton(BTN_ADMIN_PAYMENTS)],
-            [KeyboardButton(BTN_ADMIN_STATS), KeyboardButton(BTN_ADMIN_BROADCAST)],
-            [KeyboardButton(BTN_ADMIN_EXPORT), KeyboardButton(BTN_ADMIN_BAN)],
-            [KeyboardButton(BTN_ADMIN_UNBAN), KeyboardButton(BTN_ADMIN_MAINTENANCE)],
-            # Admin-only on purpose: this keyboard is only ever sent from admin_panel(),
-            # which is behind is_admin(). The panel URL must not reach main_menu().
-            [KeyboardButton(BTN_ADMIN_LINKS)],
-            [KeyboardButton(BTN_ADMIN_BACK)],
-        ],
-        resize_keyboard=True,
-    )
+    rows = []
+    if config.WEBAPP_URL:
+        rows.append([
+            KeyboardButton(
+                BTN_ADMIN_MINI_APP,
+                web_app=WebAppInfo(url=f"{config.WEBAPP_URL}?tab=admin"),
+            )
+        ])
+    rows.extend([
+        [KeyboardButton(BTN_ADMIN_ONLINE), KeyboardButton(BTN_ADMIN_PAYMENTS)],
+        [KeyboardButton(BTN_ADMIN_STATS), KeyboardButton(BTN_ADMIN_BROADCAST)],
+        [KeyboardButton(BTN_ADMIN_EXPORT), KeyboardButton(BTN_ADMIN_BAN)],
+        [KeyboardButton(BTN_ADMIN_UNBAN), KeyboardButton(BTN_ADMIN_MAINTENANCE)],
+        # Admin-only on purpose: this keyboard is only ever sent from admin_panel(),
+        # which is behind is_admin(). The panel URL must not reach main_menu().
+        [KeyboardButton(BTN_ADMIN_LINKS)],
+        [KeyboardButton(BTN_ADMIN_BACK)],
+    ])
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
 def share_phone() -> ReplyKeyboardMarkup:

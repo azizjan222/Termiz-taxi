@@ -129,16 +129,23 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await send_driver_app_redirect(update, context)
             return
         if param == "order":
-            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
             buttons = []
+            if config.WEBAPP_URL:
+                buttons.append([
+                    InlineKeyboardButton(
+                        "🚀 Telegram ichida buyurtma berish",
+                        web_app=WebAppInfo(url=config.WEBAPP_URL),
+                    )
+                ])
             if config.PASSENGER_APP_URL:
                 buttons.append([InlineKeyboardButton("📱 Sarix Go ilovasini yuklash", url=config.PASSENGER_APP_URL)])
             await update.message.reply_text(
                 "🚕 <b>Sarix Go — Yo'lovchilar uchun qulay ilova!</b>\n\n"
-                "✅ «Salonda ayol bor», «Old o'rindiq», «Konditsioner» yoki «Pochta»ni 1 bosishda tanlang\n"
-                "✅ Haydovchi qayerda kelayotganini xaritada jonli kuzating\n"
+                "✅ Telegram ichidan chiqmasdan 1 bosishda buyurtma bering (Mini App)\n"
+                "✅ «Salonda ayol bor», «Old o'rindiq», «Konditsioner» yoki «Pochta»ni tanlang\n"
                 "🎁 Har safardan bonus yig'ing!\n\n"
-                "Ilovani yuklab oling yoki pastdagi «🚕 Taksi buyurtma qilish» tugmasini bosing 👇",
+                "Mini App’ni oching yoki ilovani yuklab oling 👇",
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup(buttons) if buttons else kb.main_menu(),
             )
@@ -146,7 +153,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(
         "Assalomu alaykum! 🚕 <b>Termiz — Sariosiyo — Denov — Uzun</b> taksi xizmatiga xush kelibsiz.\n\n"
-        "Iltimos, kerakli bo'limni tanlang:",
+        "🚀 Endi <b>«Sarix Go Mini App»</b> orqali Telegram ichidan chiqmasdan zamonaviy ilovadek buyurtma berishingiz mumkin!\n\n"
+        "Kerakli bo'limni tanlang:",
         parse_mode="HTML",
         reply_markup=kb.main_menu())
 
@@ -155,7 +163,11 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
     await update.message.reply_text(
-        "👑 <b>Admin Paneli</b>", parse_mode="HTML", reply_markup=kb.admin_menu())
+        "👑 <b>Admin Paneli</b>\n\n"
+        "🛡 Zamonaviy jonli boshqaruv (cheklar, to'lovlar, online/offline haydovchilar, zakaslar) uchun "
+        "<b>«Admin Mini App»</b> tugmasini bosing.",
+        parse_mode="HTML",
+        reply_markup=kb.admin_menu())
 
 
 async def cabinet(update: Update, context: ContextTypes.DEFAULT_TYPE):

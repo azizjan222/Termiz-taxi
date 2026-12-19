@@ -93,6 +93,10 @@ PUBLIC_BASE_URL = _https_url(_get("PUBLIC_BASE_URL", DEFAULT_PUBLIC_BASE_URL))
 ADMIN_PANEL_URL = _https_url(_get("ADMIN_PANEL_URL", "")) or (
     f"{PUBLIC_BASE_URL}/admin/" if PUBLIC_BASE_URL else ""
 )
+# Telegram Mini App (WebApp) entry point. Must be HTTPS for Telegram WebApp buttons.
+WEBAPP_URL = _https_url(_get("WEBAPP_URL", "")) or (
+    f"{PUBLIC_BASE_URL}/webapp" if PUBLIC_BASE_URL else ""
+)
 # Store listings, shared from the bot. These were hardcoded in app/bot/handlers/menu.py.
 PASSENGER_APP_URL = _https_url(_get(
     "PASSENGER_APP_URL",
