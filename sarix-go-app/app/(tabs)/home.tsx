@@ -20,6 +20,7 @@ import { isWinterSeason, WinterSnowOverlay } from '../../src/components/WinterSn
 import { YearInReviewModal } from '../../src/components/YearInReviewModal';
 import { listMyOrders, type Order } from '../../src/api/orders';
 import {
+  isYearReviewActive,
   PASSENGER_YEAR_REVIEW_SEEN_KEY,
   recordPassengerAppVisit,
 } from '../../src/api/yearReview';
@@ -101,7 +102,7 @@ export default function HomeScreen() {
     if (!user?.id) return;
     recordPassengerAppVisit().catch(() => {});
 
-    if (yearReviewCheckedRef.current) return;
+    if (!isYearReviewActive() || yearReviewCheckedRef.current) return;
     yearReviewCheckedRef.current = true;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -338,38 +339,40 @@ export default function HomeScreen() {
         {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
         <WinterHolidayBanner />
 
-        {/* Festive Year-End Wrapped Entry Card */}
-        <TouchableOpacity
-          onPress={() => {
-            AsyncStorage.setItem(PASSENGER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
-            setYearReviewVisible(true);
-          }}
-          activeOpacity={0.88}
-          accessibilityRole="button"
-          style={styles.yearReviewWrap}
-        >
-          <LinearGradient
-            colors={['#071A3F', '#11336E', '#1E4FA0']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.yearReviewCard}
+        {/* Festive Year-End Wrapped Entry Card (visible through Dec 31, auto-hidden from Jan 1) */}
+        {isYearReviewActive() && (
+          <TouchableOpacity
+            onPress={() => {
+              AsyncStorage.setItem(PASSENGER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
+              setYearReviewVisible(true);
+            }}
+            activeOpacity={0.88}
+            accessibilityRole="button"
+            style={styles.yearReviewWrap}
           >
-            <View style={styles.yearReviewIcon}>
-              <MaterialCommunityIcons name="snowflake" size={22} color="#FDE68A" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.yearReviewTitle} numberOfLines={1}>
-                {t('yearReview.bannerCta')}
-              </Text>
-              <Text style={styles.yearReviewSub} numberOfLines={1}>
-                {t('yearReview.bannerSub')}
-              </Text>
-            </View>
-            <View style={styles.yearReviewArrow}>
-              <Icon name="arrowRight" size={16} color="#071A3F" />
-            </View>
-          </LinearGradient>
-        </TouchableOpacity>
+            <LinearGradient
+              colors={['#071A3F', '#11336E', '#1E4FA0']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.yearReviewCard}
+            >
+              <View style={styles.yearReviewIcon}>
+                <MaterialCommunityIcons name="snowflake" size={22} color="#FDE68A" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.yearReviewTitle} numberOfLines={1}>
+                  {t('yearReview.bannerCta')}
+                </Text>
+                <Text style={styles.yearReviewSub} numberOfLines={1}>
+                  {t('yearReview.bannerSub')}
+                </Text>
+              </View>
+              <View style={styles.yearReviewArrow}>
+                <Icon name="arrowRight" size={16} color="#071A3F" />
+              </View>
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
 
         {/* The actual question, asked once */}
         <Text style={styles.sectionTitle}>{t('home.whereToGo')}</Text>

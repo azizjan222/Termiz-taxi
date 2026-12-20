@@ -41,6 +41,15 @@ export interface PassengerYearInReview {
 }
 
 export const PASSENGER_YEAR_REVIEW_SEEN_KEY = '@sarixgo/year_review_2026_v1_seen';
+
+/**
+ * Year-in-review home card and auto-popup stay visible through December 31
+ * and automatically turn off starting January 1.
+ */
+export function isYearReviewActive(date: Date = new Date()): boolean {
+  return date.getMonth() === 11;
+}
+
 const VISIT_STORAGE_PREFIX = '@sarixgo/app_visits_v1_';
 const VISIT_DEBOUNCE_MS = 10 * 60 * 1000; // 10 minutes between distinct launches
 

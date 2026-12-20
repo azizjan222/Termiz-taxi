@@ -46,6 +46,14 @@ export interface DriverYearInReview {
 
 export const DRIVER_YEAR_REVIEW_SEEN_KEY = '@sarixdriver/year_review_2026_v1_seen';
 
+/**
+ * Year-in-review home card and auto-popup stay visible through December 31
+ * and automatically turn off starting January 1.
+ */
+export function isYearReviewActive(date: Date = new Date()): boolean {
+  return date.getMonth() === 11;
+}
+
 export async function getDriverYearInReview(year?: number): Promise<DriverYearInReview> {
   const { data } = await api.get<DriverYearInReview>('/api/driver/year-in-review', {
     params: year ? { year } : undefined,

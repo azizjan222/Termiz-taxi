@@ -18,7 +18,10 @@ import {
   listAvailableOrders, acceptOrder, setOnline as apiSetOnline, listMyActive,
   MIN_BALANCE_FALLBACK, type DriverOrder,
 } from '../../src/api/driver';
-import { DRIVER_YEAR_REVIEW_SEEN_KEY } from '../../src/api/yearReview';
+import {
+  DRIVER_YEAR_REVIEW_SEEN_KEY,
+  isYearReviewActive,
+} from '../../src/api/yearReview';
 import { describeApiError } from '../../src/api/errors';
 import { useDriverStore } from '../../src/store/driver';
 import { useRealtimeStore } from '../../src/store/realtime';
@@ -171,7 +174,7 @@ export default function OrdersScreen() {
   }, []);
 
   useEffect(() => {
-    if (!driver?.id || yearReviewCheckedRef.current) return;
+    if (!driver?.id || !isYearReviewActive() || yearReviewCheckedRef.current) return;
     yearReviewCheckedRef.current = true;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -985,38 +988,40 @@ export default function OrdersScreen() {
       {/* Seasonal Winter & New Year greeting card (auto-hidden Mar–Nov or when dismissed) */}
       <WinterHolidayBanner />
 
-      {/* Festive Year-End Wrapped Entry Card */}
-      <TouchableOpacity
-        onPress={() => {
-          AsyncStorage.setItem(DRIVER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
-          setYearReviewVisible(true);
-        }}
-        activeOpacity={0.88}
-        accessibilityRole="button"
-        style={styles.yearReviewWrap}
-      >
-        <LinearGradient
-          colors={['#071A3F', '#11336E', '#1E4FA0']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.yearReviewCard}
+      {/* Festive Year-End Wrapped Entry Card (visible through Dec 31, auto-hidden from Jan 1) */}
+      {isYearReviewActive() && (
+        <TouchableOpacity
+          onPress={() => {
+            AsyncStorage.setItem(DRIVER_YEAR_REVIEW_SEEN_KEY, '1').catch(() => {});
+            setYearReviewVisible(true);
+          }}
+          activeOpacity={0.88}
+          accessibilityRole="button"
+          style={styles.yearReviewWrap}
         >
-          <View style={styles.yearReviewIcon}>
-            <MaterialCommunityIcons name="snowflake" size={20} color="#FDE68A" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.yearReviewTitle} numberOfLines={1}>
-              {t('yearReview.bannerCta')}
-            </Text>
-            <Text style={styles.yearReviewSub} numberOfLines={1}>
-              {t('yearReview.bannerSub')}
-            </Text>
-          </View>
-          <View style={styles.yearReviewArrow}>
-            <Icon name="arrowRight" size={15} color="#071A3F" />
-          </View>
-        </LinearGradient>
-      </TouchableOpacity>
+          <LinearGradient
+            colors={['#071A3F', '#11336E', '#1E4FA0']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.yearReviewCard}
+          >
+            <View style={styles.yearReviewIcon}>
+              <MaterialCommunityIcons name="snowflake" size={20} color="#FDE68A" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.yearReviewTitle} numberOfLines={1}>
+                {t('yearReview.bannerCta')}
+              </Text>
+              <Text style={styles.yearReviewSub} numberOfLines={1}>
+                {t('yearReview.bannerSub')}
+              </Text>
+            </View>
+            <View style={styles.yearReviewArrow}>
+              <Icon name="arrowRight" size={15} color="#071A3F" />
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
+      )}
 
       {/* Background alert permission warning when Online */}
       {onlineEnabled && bgPermMissing && (

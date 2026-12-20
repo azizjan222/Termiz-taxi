@@ -833,6 +833,65 @@ const HTML = `<!DOCTYPE html>
   </style>
 </head>
 <body>
+  <!-- Google Play Store Ready Assets (512x512 Icons & 1024x500 Banners) -->
+  <div style="max-width:1140px;margin:0 auto 22px;background:linear-gradient(135deg,#0B1A3A 0%,#102A5C 100%);border:2px solid #38BDF8;border-radius:22px;padding:18px 16px;color:#FFFFFF;box-shadow:0 16px 40px rgba(15,23,42,0.18);">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+      <div>
+        <div style="font-size:11px;font-weight:800;letter-spacing:0.6px;color:#38BDF8;text-transform:uppercase;">Google Play Console uchun tayyor rasmlar</div>
+        <h2 style="font-size:19px;font-weight:800;margin-top:2px;">Sarix Driver &amp; Sarix Go — 512×512 Logo va 1024×500 Banner</h2>
+      </div>
+      <span style="background:rgba(16,185,129,0.2);border:1px solid #10B981;color:#6EE7B7;font-size:11.5px;font-weight:800;padding:5px 11px;border-radius:999px;">✓ Play Console talabiga 100% mos</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;">
+      <!-- Sarix Driver Icon 512x512 -->
+      <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img src="/play-store/sarix-driver-icon-512x512.png" alt="Sarix Driver 512x512" style="width:68px;height:68px;border-radius:14px;object-fit:cover;flex-shrink:0;border:1px solid rgba(255,255,255,0.2);" />
+          <div>
+            <div style="font-size:14px;font-weight:800;">Sarix Driver — Logo</div>
+            <div style="font-size:11.5px;color:#CBD5E1;margin-top:2px;">512 × 512 px · 32-bit PNG</div>
+            <div style="font-size:11px;color:#6EE7B7;font-weight:700;margin-top:2px;">Значок приложения</div>
+          </div>
+        </div>
+        <a href="/play-store/sarix-driver-icon-512x512.png?download=1" download="sarix-driver-icon-512x512.png" style="display:flex;align-items:center;justify-content:center;gap:6px;background:#38BDF8;color:#082F49;text-decoration:none;font-weight:800;font-size:13px;padding:10px 12px;border-radius:11px;">⬇ Yuklab olish (512×512)</a>
+      </div>
+
+      <!-- Sarix Go Icon 512x512 -->
+      <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img src="/play-store/sarix-go-icon-512x512.png" alt="Sarix Go 512x512" style="width:68px;height:68px;border-radius:14px;object-fit:cover;flex-shrink:0;border:1px solid rgba(255,255,255,0.2);" />
+          <div>
+            <div style="font-size:14px;font-weight:800;">Sarix Go — Logo</div>
+            <div style="font-size:11.5px;color:#CBD5E1;margin-top:2px;">512 × 512 px · 32-bit PNG</div>
+            <div style="font-size:11px;color:#6EE7B7;font-weight:700;margin-top:2px;">Значок приложения</div>
+          </div>
+        </div>
+        <a href="/play-store/sarix-go-icon-512x512.png?download=1" download="sarix-go-icon-512x512.png" style="display:flex;align-items:center;justify-content:center;gap:6px;background:#FACC15;color:#1E293B;text-decoration:none;font-weight:800;font-size:13px;padding:10px 12px;border-radius:11px;">⬇ Yuklab olish (512×512)</a>
+      </div>
+
+      <!-- Sarix Driver Banner 1024x500 -->
+      <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <img src="/play-store/sarix-driver-banner-1024x500.png" alt="Sarix Driver 1024x500" style="width:100%;aspect-ratio:1024/500;border-radius:10px;object-fit:cover;border:1px solid rgba(255,255,255,0.2);" />
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <div style="font-size:13px;font-weight:800;">Sarix Driver — Banner</div>
+          <div style="font-size:11px;color:#CBD5E1;">1024 × 500 px</div>
+        </div>
+        <a href="/play-store/sarix-driver-banner-1024x500.png?download=1" download="sarix-driver-banner-1024x500.png" style="display:flex;align-items:center;justify-content:center;gap:6px;background:#10B981;color:#052E16;text-decoration:none;font-weight:800;font-size:13px;padding:10px 12px;border-radius:11px;">⬇ Yuklab olish (1024×500)</a>
+      </div>
+
+      <!-- Sarix Go Banner 1024x500 -->
+      <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <img src="/play-store/sarix-go-banner-1024x500.png" alt="Sarix Go 1024x500" style="width:100%;aspect-ratio:1024/500;border-radius:10px;object-fit:cover;border:1px solid rgba(255,255,255,0.2);" />
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <div style="font-size:13px;font-weight:800;">Sarix Go — Banner</div>
+          <div style="font-size:11px;color:#CBD5E1;">1024 × 500 px</div>
+        </div>
+        <a href="/play-store/sarix-go-banner-1024x500.png?download=1" download="sarix-go-banner-1024x500.png" style="display:flex;align-items:center;justify-content:center;gap:6px;background:#A78BFA;color:#1E1B4B;text-decoration:none;font-weight:800;font-size:13px;padding:10px 12px;border-radius:11px;">⬇ Yuklab olish (1024×500)</a>
+      </div>
+    </div>
+  </div>
+
   <div class="layout">
     <!-- Left: Interactive Modern Phone Preview -->
     <div class="phone">
@@ -1504,6 +1563,31 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(404);
     res.end('Video not found');
+    return;
+  }
+
+  if (pathname.startsWith('/play-store/')) {
+    const name = path.basename(pathname);
+    if (/^[a-z0-9_-]+\.png$/i.test(name)) {
+      const imgPath = path.join(process.cwd(), 'public', 'assets', 'play-store', name);
+      if (fs.existsSync(imgPath)) {
+        const buf = fs.readFileSync(imgPath);
+        const isDownload = parsedUrl.searchParams.get('download') === '1';
+        const headers = {
+          'Content-Type': 'image/png',
+          'Content-Length': buf.length,
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        };
+        if (isDownload) {
+          headers['Content-Disposition'] = `attachment; filename="${name}"`;
+        }
+        res.writeHead(200, headers);
+        res.end(buf);
+        return;
+      }
+    }
+    res.writeHead(404);
+    res.end('Image not found');
     return;
   }
 
