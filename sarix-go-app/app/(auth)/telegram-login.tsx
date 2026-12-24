@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { Icon } from '../../src/components/Icon';
 import { SUPPORTED_LANGUAGES } from '../../src/i18n';
 import {
+  googleStart,
+  googleVerifyCode,
   telegramStart,
   telegramVerifyCode,
   type TelegramCheckResponse,
@@ -36,14 +38,33 @@ const BLUE_GRADIENT: [string, string, string] = ['#064E3B', '#0F766E', '#0D9488'
 // Must match LOGIN_CODE_LENGTH in app/services/telegram_auth.py.
 const CODE_LENGTH = 6;
 
+type AuthProvider = 'telegram' | 'google';
+
+function parseGoogleCallbackParams(url: string): { token: string; code: string } | null {
+  try {
+    const queryIdx = url.indexOf('?');
+    if (queryIdx === -1) return null;
+    const params = new URLSearchParams(url.slice(queryIdx + 1));
+    const googleToken = (params.get('google_token') || '').trim();
+    const code = (params.get('code') || '').replace(/\D/g, '');
+    if (!googleToken || code.length !== CODE_LENGTH) return null;
+    return { token: googleToken, code };
+  } catch {
+    return null;
+  }
+}
+
 export default function TelegramLoginScreen() {
   const { t, i18n } = useTranslation();
+  const params = useLocalSearchParams<{ google_token?: string; code?: string }>();
   const colors = useThemeStore((s) => s.colors);
   const styles = useMemo(() => createStyles(colors), [colors]);
   const setUser = useAuthStore((s) => s.setUser);
   const currentLang =
     SUPPORTED_LANGUAGES.find((l) => l.code === i18n.language) || SUPPORTED_LANGUAGES[0];
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [authProvider, setAuthProvider] = useState<AuthProvider>('telegram');
   // `waiting` means "external auth opened, waiting for the user to type the 6-digit code".
   const [waiting, setWaiting] = useState(false);
   const [deepLink, setDeepLink] = useState<string | null>(null);
@@ -51,6 +72,11 @@ export default function TelegramLoginScreen() {
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
+
+  // Keep the Google session token started on THIS device in a ref so deep-link callbacks
+  // can only auto-complete sessions initiated locally (blocks login-CSRF deep links).
+  const pendingGoogleTokenRef = useRef<string | null>(null);
+  const verifyingRef = useRef(false);
 
   // Entrance fade + slide animation.
   const [fade] = useState(() => new Animated.Value(0));
@@ -70,6 +96,7 @@ export default function TelegramLoginScreen() {
   const handleVerifiedResult = useCallback(
     (res: TelegramCheckResponse) => {
       if (res.status === 'verified' && res.user) {
+        pendingGoogleTokenRef.current = null;
         setUser(res.user);
         const hasValidPhone =
           Boolean(res.user.contact_phone) ||
@@ -86,17 +113,103 @@ export default function TelegramLoginScreen() {
     [setUser]
   );
 
+  const verifyCodeWithProvider = useCallback(
+    async (provider: AuthProvider, sessionToken: string, rawCode: string) => {
+      const c = rawCode.trim();
+      if (c.length < CODE_LENGTH || !sessionToken || verifyingRef.current) return;
+      verifyingRef.current = true;
+      setVerifying(true);
+      setError('');
+      try {
+        const res =
+          provider === 'google'
+            ? await googleVerifyCode(sessionToken, c)
+            : await telegramVerifyCode(sessionToken, c);
+        if (handleVerifiedResult(res)) return;
+        setError(t('telegramLogin.expired'));
+      } catch (e: any) {
+        const status = e?.response?.data?.status;
+        if (status === 'bad_code') {
+          setError(t('telegramLogin.badCode'));
+          setCode('');
+        } else if (status === 'too_many_attempts') {
+          setError(t('telegramLogin.tooManyAttempts'));
+          setWaiting(false);
+          setToken(null);
+          pendingGoogleTokenRef.current = null;
+        } else if (status === 'pending') {
+          setError(
+            provider === 'google'
+              ? t('telegramLogin.googleCodeHint')
+              : t('telegramLogin.notSharedYet')
+          );
+        } else if (status === 'expired' || status === 'not_found') {
+          setError(t('telegramLogin.expired'));
+          setWaiting(false);
+          setToken(null);
+          pendingGoogleTokenRef.current = null;
+        } else {
+          setError(t('errors.networkError'));
+        }
+      } finally {
+        verifyingRef.current = false;
+        setVerifying(false);
+      }
+    },
+    [handleVerifiedResult, t]
+  );
+
+  const handleGoogleDeepLink = useCallback(
+    (incomingToken: string, incomingCode: string) => {
+      if (
+        !pendingGoogleTokenRef.current ||
+        incomingToken !== pendingGoogleTokenRef.current
+      ) {
+        return;
+      }
+      setAuthProvider('google');
+      setToken(incomingToken);
+      setCode(incomingCode);
+      setWaiting(true);
+      verifyCodeWithProvider('google', incomingToken, incomingCode);
+    },
+    [verifyCodeWithProvider]
+  );
+
+  // Auto-complete Google login when the browser redirects back to sarixgo://telegram-login
+  useEffect(() => {
+    const incomingToken = typeof params.google_token === 'string' ? params.google_token.trim() : '';
+    const incomingCode = typeof params.code === 'string' ? params.code.replace(/\D/g, '') : '';
+    if (incomingToken && incomingCode.length === CODE_LENGTH) {
+      handleGoogleDeepLink(incomingToken, incomingCode);
+    }
+  }, [params.google_token, params.code, handleGoogleDeepLink]);
+
+  useEffect(() => {
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      const parsed = parseGoogleCallbackParams(url);
+      if (parsed) {
+        handleGoogleDeepLink(parsed.token, parsed.code);
+      }
+    });
+    return () => sub.remove();
+  }, [handleGoogleDeepLink]);
+
   const startLogin = async () => {
     setError('');
     setCode('');
     setLoading(true);
     try {
       const res = await telegramStart();
+      pendingGoogleTokenRef.current = null;
+      setAuthProvider('telegram');
       setDeepLink(res.deep_link);
       setToken(res.token);
       setWaiting(true);
       try {
-        await Linking.openURL(res.deep_link);
+        if (res.deep_link && /^(https?:|tg:)/i.test(res.deep_link)) {
+          await Linking.openURL(res.deep_link);
+        }
       } catch {
         setError(t('telegramLogin.cannotOpenTelegram'));
       }
@@ -107,39 +220,42 @@ export default function TelegramLoginScreen() {
     }
   };
 
-  const submitCode = async () => {
-    const c = code.trim();
-    if (c.length < CODE_LENGTH || !token || verifying) return;
-    setVerifying(true);
+  const startGoogleLogin = async () => {
     setError('');
+    setCode('');
+    setGoogleLoading(true);
     try {
-      const res = await telegramVerifyCode(token, c);
-      if (handleVerifiedResult(res)) return;
-      setError(t('telegramLogin.expired'));
-    } catch (e: any) {
-      const status = e?.response?.data?.status;
-      if (status === 'bad_code') {
-        setError(t('telegramLogin.badCode'));
-        setCode('');
-      } else if (status === 'too_many_attempts') {
-        setError(t('telegramLogin.tooManyAttempts'));
-        setWaiting(false);
-        setToken(null);
-      } else if (status === 'pending') {
-        setError(t('telegramLogin.notSharedYet'));
-      } else if (status === 'expired' || status === 'not_found') {
-        setError(t('telegramLogin.expired'));
-        setWaiting(false);
-        setToken(null);
-      } else {
-        setError(t('errors.networkError'));
+      const res = await googleStart();
+      if (!res.configured) {
+        setError(t('telegramLogin.googleNotConfigured'));
+        return;
       }
+      pendingGoogleTokenRef.current = res.token;
+      setAuthProvider('google');
+      setDeepLink(res.auth_url);
+      setToken(res.token);
+      setWaiting(true);
+      if (res.auth_url && /^https?:\/\//i.test(res.auth_url)) {
+        try {
+          await Linking.openURL(res.auth_url);
+        } catch {
+          setError(t('errors.networkError'));
+        }
+      }
+    } catch {
+      setError(t('errors.networkError'));
     } finally {
-      setVerifying(false);
+      setGoogleLoading(false);
     }
   };
 
+  const submitCode = () => {
+    if (!token) return;
+    verifyCodeWithProvider(authProvider, token, code);
+  };
+
   const canVerify = code.trim().length >= CODE_LENGTH && !verifying;
+  const anyLoading = loading || googleLoading;
 
   return (
     <View style={{ flex: 1 }}>
@@ -182,7 +298,11 @@ export default function TelegramLoginScreen() {
               {waiting ? (
                 <View style={styles.waitingBox}>
                   <Text style={styles.waitingText}>{t('telegramLogin.codeTitle')}</Text>
-                  <Text style={styles.waitingHint}>{t('telegramLogin.codeHint')}</Text>
+                  <Text style={styles.waitingHint}>
+                    {authProvider === 'google'
+                      ? t('telegramLogin.googleCodeHint')
+                      : t('telegramLogin.codeHint')}
+                  </Text>
                   <TextInput
                     style={styles.codeInput}
                     value={code}
@@ -204,18 +324,29 @@ export default function TelegramLoginScreen() {
                   {deepLink && (
                     <TouchableOpacity
                       onPress={() => {
-                        Linking.openURL(deepLink).catch(() => {
-                          setError(t('telegramLogin.cannotOpenTelegram'));
-                        });
+                        if (/^(https?:|tg:)/i.test(deepLink)) {
+                          Linking.openURL(deepLink).catch(() => {
+                            setError(
+                              authProvider === 'google'
+                                ? t('errors.networkError')
+                                : t('telegramLogin.cannotOpenTelegram')
+                            );
+                          });
+                        }
                       }}
                     >
-                      <Text style={styles.linkText}>{t('telegramLogin.openAgain')}</Text>
+                      <Text style={styles.linkText}>
+                        {authProvider === 'google'
+                          ? t('telegramLogin.reopenGoogle')
+                          : t('telegramLogin.openAgain')}
+                      </Text>
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity
                     onPress={() => {
                       setWaiting(false);
                       setToken(null);
+                      pendingGoogleTokenRef.current = null;
                       setCode('');
                       setError('');
                     }}
@@ -251,25 +382,55 @@ export default function TelegramLoginScreen() {
                   )}
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity
-                  style={[styles.telegramBtn, loading && styles.btnDisabled]}
-                  onPress={startLogin}
-                  disabled={loading}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('telegramLogin.button')}
-                >
-                  {loading ? (
-                    <ActivityIndicator color="#1565E0" />
-                  ) : (
-                    <>
-                      <Icon name="telegram" size={20} color="#1565E0" />
-                      <Text style={styles.telegramBtnText}>
-                        {t('telegramLogin.button').replace(/^📲\s*/, '')}
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+                <>
+                  <TouchableOpacity
+                    style={[styles.telegramBtn, anyLoading && styles.btnDisabled]}
+                    onPress={startLogin}
+                    disabled={anyLoading}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('telegramLogin.button')}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color="#1565E0" />
+                    ) : (
+                      <>
+                        <Icon name="telegram" size={20} color="#1565E0" />
+                        <Text style={styles.telegramBtnText}>
+                          {t('telegramLogin.button').replace(/^📲\s*/, '')}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+
+                  <View style={styles.dividerRow}>
+                    <View style={styles.dividerLine} />
+                    <Text style={styles.dividerText}>{t('telegramLogin.orDivider')}</Text>
+                    <View style={styles.dividerLine} />
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.googleBtn, anyLoading && styles.btnDisabled]}
+                    onPress={startGoogleLogin}
+                    disabled={anyLoading}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('telegramLogin.googleButton')}
+                  >
+                    {googleLoading ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <View style={styles.googleIconBadge}>
+                          <Icon name="google" size={18} color="#EA4335" />
+                        </View>
+                        <Text style={styles.googleBtnText}>
+                          {t('telegramLogin.googleButton')}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </>
               )}
             </Animated.View>
           </ScrollView>
@@ -443,6 +604,49 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#1565E0',
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginVertical: spacing.sm,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.28)',
+  },
+  dividerText: {
+    ...typography.caption,
+    color: 'rgba(255,255,255,0.82)',
+    fontWeight: '600',
+    textTransform: 'lowercase',
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.42)',
+    paddingVertical: 15,
+    paddingHorizontal: 24,
+    borderRadius: radius.md,
+  },
+  googleIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBtnText: {
+    ...typography.button,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   btnDisabled: {
     opacity: 0.5,
