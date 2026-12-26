@@ -2692,7 +2692,7 @@ async def driver_google_verify_code(request: web.Request) -> web.Response:
     return await driver_telegram_verify_code(request)
 
 
-@require_driver_auth
+@require_driver
 async def driver_google_request_link(request: web.Request) -> web.Response:
     """POST /api/driver/google/request-link
 
@@ -2779,7 +2779,7 @@ async def driver_google_request_link(request: web.Request) -> web.Response:
         session.close()
 
 
-@require_driver_auth
+@require_driver
 async def driver_google_confirm_link(request: web.Request) -> web.Response:
     """POST /api/driver/google/confirm-link
 
