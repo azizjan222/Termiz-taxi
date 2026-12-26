@@ -31,6 +31,8 @@ import {
   updateDriverInfo,
   submitDocuments,
   getCarModels,
+  googleRequestLink,
+  googleConfirmLink,
   DEFAULT_CAR_MODELS,
 } from '../src/api/driver';
 import { describeApiError } from '../src/api/errors';
@@ -123,6 +125,11 @@ export default function DriverDocumentsScreen() {
   );
   const [phoneEditing, setPhoneEditing] = useState(!hasInitialValidPhone);
   const [newPhone, setNewPhone] = useState('+998 ');
+  const [checkingPhoneLink, setCheckingPhoneLink] = useState(false);
+  const [linkPhone, setLinkPhone] = useState<string | null>(null);
+  const [linkMessage, setLinkMessage] = useState('');
+  const [linkCode, setLinkCode] = useState('');
+  const [linkConfirming, setLinkConfirming] = useState(false);
 
   const [carModel, setCarModel] = useState(driver?.car_model || '');
   const [carColor, setCarColor] = useState(driver?.car_color || '');
@@ -319,13 +326,58 @@ export default function DriverDocumentsScreen() {
     }
   };
 
-  const saveNewNumber = () => {
-    if (!isValidPhone(newPhone)) return;
-    setDisplayNumber('+998' + localDigits(newPhone));
+  const saveNewNumber = async () => {
+    if (!isValidPhone(newPhone) || checkingPhoneLink) return;
+    const normalized = '+998' + localDigits(newPhone);
+    if ((driver?.phone || '').startsWith('google:')) {
+      setCheckingPhoneLink(true);
+      try {
+        const res = await googleRequestLink(normalized);
+        if (res.link_verification_required && res.phone) {
+          setLinkPhone(res.phone);
+          setLinkMessage(res.message || '');
+          setLinkCode('');
+          return;
+        }
+      } catch (e: any) {
+        const serverMsg = e?.response?.data?.error;
+        Alert.alert(t('common.error'), serverMsg || describeApiError(e, t));
+        return;
+      } finally {
+        if (aliveRef.current) setCheckingPhoneLink(false);
+      }
+    }
+    setDisplayNumber(normalized);
     setPhoneEditing(false);
+  };
+
+  const handleConfirmDriverLink = async () => {
+    if (!linkPhone || linkCode.trim().length < 4 || linkConfirming) return;
+    setLinkConfirming(true);
+    try {
+      const res = await googleConfirmLink(linkPhone, linkCode.trim());
+      if (res.linked && res.driver) {
+        setDriver(res.driver);
+        setLinkPhone(null);
+        setLinkCode('');
+        if (res.status === 'verified' || res.driver.documents_submitted) {
+          router.replace('/(main)/orders');
+        } else {
+          setDisplayNumber(res.driver.contact_phone || res.driver.phone || '');
+          setPhoneEditing(false);
+        }
+      }
+    } catch (e: any) {
+      const serverMsg = e?.response?.data?.error;
+      Alert.alert(t('common.error'), serverMsg || describeApiError(e, t));
+    } finally {
+      if (aliveRef.current) setLinkConfirming(false);
+    }
   };
   const startEditingPhone = () => {
     setNewPhone(displayNumber && displayNumber.startsWith('+998') ? formatPhone(displayNumber) : '+998 ');
+    setLinkPhone(null);
+    setLinkCode('');
     setPhoneEditing(true);
   };
 
@@ -374,7 +426,7 @@ export default function DriverDocumentsScreen() {
       }
       setSubmitting(true);
       try {
-        await updateDriverInfo({
+        const updateRes = await updateDriverInfo({
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           contact_phone: '+998' + localDigits(displayNumber),
@@ -383,6 +435,13 @@ export default function DriverDocumentsScreen() {
           car_year: carYear.trim(),
           car_number: carNumber.trim().toUpperCase(),
         });
+        if (updateRes?.link_verification_required && updateRes.phone) {
+          setLinkPhone(updateRes.phone);
+          setLinkMessage(updateRes.message || '');
+          setLinkCode('');
+          setPhoneEditing(true);
+          return;
+        }
         const res = await submitDocuments();
         if (res?.driver) setDriver(res.driver);
         Alert.alert(
@@ -718,10 +777,33 @@ export default function DriverDocumentsScreen() {
                 <Button
                   title={t('common.save')}
                   onPress={saveNewNumber}
-                  disabled={!isValidPhone(newPhone)}
+                  loading={checkingPhoneLink}
+                  disabled={!isValidPhone(newPhone) || checkingPhoneLink}
                   variant="accent"
                   style={{ marginTop: spacing.sm, opacity: isValidPhone(newPhone) ? 1 : 0.5 }}
                 />
+                {linkPhone ? (
+                  <View style={{ marginTop: spacing.md }}>
+                    <Text style={styles.sectionHint}>{linkMessage}</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={linkCode}
+                      onChangeText={(v) => setLinkCode(v.replace(/\D/g, '').slice(0, 6))}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      placeholder="123456"
+                      placeholderTextColor={colors.textMuted}
+                    />
+                    <Button
+                      title={t('common.confirm')}
+                      onPress={handleConfirmDriverLink}
+                      loading={linkConfirming}
+                      disabled={linkCode.trim().length < 4 || linkConfirming}
+                      variant="primary"
+                      style={{ marginTop: spacing.sm }}
+                    />
+                  </View>
+                ) : null}
                 {hasInitialValidPhone && (
                   <TouchableOpacity style={styles.phoneCancel} onPress={() => setPhoneEditing(false)} activeOpacity={0.7}>
                     <Text style={styles.phoneCancelText}>{t('common.cancel')}</Text>

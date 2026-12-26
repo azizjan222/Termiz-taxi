@@ -178,7 +178,7 @@ export default function DriverInfoScreen() {
         }
 
         // Refresh the store from the server so everything stays in sync.
-        try { const fresh = await getMe(); setDriver(fresh); } catch { setDriver(updated); }
+        try { const fresh = await getMe(); setDriver(fresh); } catch { if (updated) setDriver(updated); }
 
         if (!aliveRef.current) return;
         if (failures.length > 0) {

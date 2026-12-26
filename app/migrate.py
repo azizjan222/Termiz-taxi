@@ -188,6 +188,7 @@ def _apply_schema_migrations() -> int:
         ("users", "theme", "VARCHAR(20) DEFAULT 'auto'"),
         ("users", "profile_photo_url", "VARCHAR(500)"),
         ("users", "contact_phone", "VARCHAR(20)"),
+        ("users", "google_id", "BIGINT"),
         # Driver new columns
         ("drivers", "car_photo_url", "VARCHAR(500)"),
         ("drivers", "license_photo_url", "VARCHAR(500)"),
@@ -196,6 +197,7 @@ def _apply_schema_migrations() -> int:
         ("drivers", "tech_passport_back_url", "VARCHAR(500)"),
         ("drivers", "profile_photo_url", "VARCHAR(500)"),
         ("drivers", "contact_phone", "VARCHAR(20)"),
+        ("drivers", "google_id", "BIGINT"),
         ("drivers", "seats", "INTEGER DEFAULT 4"),
         ("drivers", "is_verified", BOOL_FALSE),
         ("drivers", "rating_count", "INTEGER DEFAULT 0"),

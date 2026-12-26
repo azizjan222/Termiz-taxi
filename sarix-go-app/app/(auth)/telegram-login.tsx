@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { Icon } from '../../src/components/Icon';
 import { SUPPORTED_LANGUAGES } from '../../src/i18n';
@@ -37,8 +38,44 @@ const BLUE_GRADIENT: [string, string, string] = ['#064E3B', '#0F766E', '#0D9488'
 
 // Must match LOGIN_CODE_LENGTH in app/services/telegram_auth.py.
 const CODE_LENGTH = 6;
+const PENDING_GOOGLE_TOKEN_KEY = '@sarixgo/pending_google_token';
+const PENDING_GOOGLE_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 type AuthProvider = 'telegram' | 'google';
+
+async function savePendingGoogleToken(sessionToken: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      PENDING_GOOGLE_TOKEN_KEY,
+      JSON.stringify({ token: sessionToken, createdAt: Date.now() })
+    );
+  } catch {}
+}
+
+async function clearPendingGoogleToken(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(PENDING_GOOGLE_TOKEN_KEY);
+  } catch {}
+}
+
+async function matchesStoredGoogleToken(incomingToken: string): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_GOOGLE_TOKEN_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { token?: string; createdAt?: number };
+    if (
+      typeof parsed?.token !== 'string' ||
+      typeof parsed?.createdAt !== 'number' ||
+      Date.now() - parsed.createdAt > PENDING_GOOGLE_TOKEN_TTL_MS
+    ) {
+      await clearPendingGoogleToken();
+      return false;
+    }
+    return parsed.token === incomingToken;
+  } catch {
+    return false;
+  }
+}
 
 function parseGoogleCallbackParams(url: string): { token: string; code: string } | null {
   try {
@@ -97,6 +134,7 @@ export default function TelegramLoginScreen() {
     (res: TelegramCheckResponse) => {
       if (res.status === 'verified' && res.user) {
         pendingGoogleTokenRef.current = null;
+        void clearPendingGoogleToken();
         setUser(res.user);
         const hasValidPhone =
           Boolean(res.user.contact_phone) ||
@@ -137,6 +175,7 @@ export default function TelegramLoginScreen() {
           setWaiting(false);
           setToken(null);
           pendingGoogleTokenRef.current = null;
+          void clearPendingGoogleToken();
         } else if (status === 'pending') {
           setError(
             provider === 'google'
@@ -148,6 +187,7 @@ export default function TelegramLoginScreen() {
           setWaiting(false);
           setToken(null);
           pendingGoogleTokenRef.current = null;
+          void clearPendingGoogleToken();
         } else {
           setError(t('errors.networkError'));
         }
@@ -160,13 +200,17 @@ export default function TelegramLoginScreen() {
   );
 
   const handleGoogleDeepLink = useCallback(
-    (incomingToken: string, incomingCode: string) => {
-      if (
-        !pendingGoogleTokenRef.current ||
-        incomingToken !== pendingGoogleTokenRef.current
-      ) {
+    async (incomingToken: string, incomingCode: string) => {
+      const matchesMemory =
+        Boolean(pendingGoogleTokenRef.current) &&
+        incomingToken === pendingGoogleTokenRef.current;
+      const matchesStorage = matchesMemory
+        ? true
+        : await matchesStoredGoogleToken(incomingToken);
+      if (!matchesStorage) {
         return;
       }
+      pendingGoogleTokenRef.current = incomingToken;
       setAuthProvider('google');
       setToken(incomingToken);
       setCode(incomingCode);
@@ -181,15 +225,25 @@ export default function TelegramLoginScreen() {
     const incomingToken = typeof params.google_token === 'string' ? params.google_token.trim() : '';
     const incomingCode = typeof params.code === 'string' ? params.code.replace(/\D/g, '') : '';
     if (incomingToken && incomingCode.length === CODE_LENGTH) {
-      handleGoogleDeepLink(incomingToken, incomingCode);
+      void handleGoogleDeepLink(incomingToken, incomingCode);
     }
   }, [params.google_token, params.code, handleGoogleDeepLink]);
 
   useEffect(() => {
+    Linking.getInitialURL()
+      .then((initialUrl) => {
+        if (!initialUrl) return;
+        const parsed = parseGoogleCallbackParams(initialUrl);
+        if (parsed) {
+          void handleGoogleDeepLink(parsed.token, parsed.code);
+        }
+      })
+      .catch(() => {});
+
     const sub = Linking.addEventListener('url', ({ url }) => {
       const parsed = parseGoogleCallbackParams(url);
       if (parsed) {
-        handleGoogleDeepLink(parsed.token, parsed.code);
+        void handleGoogleDeepLink(parsed.token, parsed.code);
       }
     });
     return () => sub.remove();
@@ -202,6 +256,7 @@ export default function TelegramLoginScreen() {
     try {
       const res = await telegramStart();
       pendingGoogleTokenRef.current = null;
+      void clearPendingGoogleToken();
       setAuthProvider('telegram');
       setDeepLink(res.deep_link);
       setToken(res.token);
@@ -231,6 +286,7 @@ export default function TelegramLoginScreen() {
         return;
       }
       pendingGoogleTokenRef.current = res.token;
+      await savePendingGoogleToken(res.token);
       setAuthProvider('google');
       setDeepLink(res.auth_url);
       setToken(res.token);
@@ -347,6 +403,7 @@ export default function TelegramLoginScreen() {
                       setWaiting(false);
                       setToken(null);
                       pendingGoogleTokenRef.current = null;
+                      void clearPendingGoogleToken();
                       setCode('');
                       setError('');
                     }}

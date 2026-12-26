@@ -360,8 +360,18 @@ export interface DriverInfoUpdate {
   car_year?: string;
 }
 
-export async function updateDriverInfo(data: DriverInfoUpdate): Promise<{ success: boolean; driver: Driver }> {
-  const response = await api.patch('/api/driver/me', data);
+export interface UpdateDriverInfoResponse {
+  success?: boolean;
+  driver?: Driver;
+  link_verification_required?: boolean;
+  phone?: string;
+  delivery?: string;
+  message?: string;
+  dev_code?: string;
+}
+
+export async function updateDriverInfo(data: DriverInfoUpdate): Promise<UpdateDriverInfoResponse> {
+  const response = await api.patch<UpdateDriverInfoResponse>('/api/driver/me', data);
   return response.data;
 }
 
@@ -780,6 +790,46 @@ export async function googleVerifyCode(
     (response.data.status === 'verified' || response.data.status === 'documents_required') &&
     response.data.token
   ) {
+    await setAuthToken(response.data.token);
+  }
+  return response.data;
+}
+
+export interface DriverGoogleLinkRequestResponse {
+  found?: boolean;
+  link_verification_required?: boolean;
+  phone?: string;
+  delivery?: string;
+  message?: string;
+  dev_code?: string;
+}
+
+export async function googleRequestLink(phone: string): Promise<DriverGoogleLinkRequestResponse> {
+  const response = await api.post<DriverGoogleLinkRequestResponse>(
+    '/api/driver/google/request-link',
+    { phone }
+  );
+  return response.data;
+}
+
+export interface DriverGoogleConfirmLinkResponse {
+  success?: boolean;
+  linked?: boolean;
+  status?: 'verified' | 'documents_required';
+  token?: string;
+  driver?: Driver;
+  error?: string;
+}
+
+export async function googleConfirmLink(
+  phone: string,
+  code: string
+): Promise<DriverGoogleConfirmLinkResponse> {
+  const response = await api.post<DriverGoogleConfirmLinkResponse>(
+    '/api/driver/google/confirm-link',
+    { phone, code }
+  );
+  if (response.data.linked && response.data.token) {
     await setAuthToken(response.data.token);
   }
   return response.data;

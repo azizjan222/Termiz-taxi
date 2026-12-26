@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from aiohttp import web
+from sqlalchemy import or_
 
 from app import config
 from app.api.websocket import ws_manager
@@ -869,19 +870,68 @@ async def driver_update_me(request: web.Request) -> web.Response:
         if "last_name" in data:
             d.last_name = (str(data.get("last_name") or "")).strip() or None
         if "contact_phone" in data:
-            from app.services.otp import normalize_phone
+            from app.services.otp import create_and_send_otp, normalize_phone
             cp = normalize_phone(str(data.get("contact_phone") or "")) if data.get("contact_phone") else ""
             if cp and not (cp.startswith("+998") and len(cp) == 13):
                 return web.json_response({"error": "Telefon raqam noto'g'ri"}, status=400)
-            d.contact_phone = cp or None
             if cp and (d.phone or "").startswith("google:"):
                 existing_phone = (
                     session.query(Driver)
-                    .filter(Driver.phone == cp, Driver.id != d.id)
+                    .filter(
+                        or_(Driver.phone == cp, Driver.contact_phone == cp),
+                        Driver.id != d.id,
+                    )
                     .first()
                 )
-                if not existing_phone:
-                    d.phone = cp
+                if existing_phone:
+                    if existing_phone.is_blocked:
+                        return web.json_response(
+                            {"error": "Bu raqamga tegishli haydovchi hisobi bloklangan"},
+                            status=403,
+                        )
+                    g_id = d.google_id or (d.telegram_id if (d.telegram_id or 0) < 0 else None)
+                    if existing_phone.google_id and g_id and existing_phone.google_id != g_id:
+                        return web.json_response(
+                            {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"},
+                            status=409,
+                        )
+                    bot = request.app.get("bot")
+                    otp_res = await create_and_send_otp(
+                        session,
+                        existing_phone.phone,
+                        bot=bot,
+                        recipient_type="driver",
+                        purpose="link_driver",
+                    )
+                    if not otp_res.get("success"):
+                        return web.json_response(
+                            {
+                                "success": False,
+                                "error": otp_res.get("message")
+                                or "Bu raqamda eski haydovchi hisobi bor. Uni ulash uchun avval Telegram botga /start yuboring.",
+                                "code": "link_otp_failed",
+                            },
+                            status=400,
+                        )
+                    return web.json_response(
+                        {
+                            "success": False,
+                            "link_verification_required": True,
+                            "phone": existing_phone.phone,
+                            "delivery": config.OTP_PROVIDER,
+                            "message": (
+                                "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
+                                "qolish uchun yuborilgan tasdiqlash kodini kiriting."
+                            ),
+                            **(
+                                {"dev_code": otp_res["dev_code"]}
+                                if otp_res.get("dev_code")
+                                else {}
+                            ),
+                        }
+                    )
+                d.phone = cp
+            d.contact_phone = cp or None
         if "pinfl" in data:
             pinfl = "".join(ch for ch in str(data.get("pinfl") or "") if ch.isdigit())
             if pinfl and len(pinfl) != 14:
@@ -2382,7 +2432,9 @@ def _issue_driver_login(db, sess, profile_photo_url: str = "") -> web.Response:
     phone = raw_phone if is_google_phone else (_normalize(raw_phone) if raw_phone else None)
 
     driver = None
-    if tg_id:
+    if is_google_phone and tg_id:
+        driver = db.query(Driver).filter_by(google_id=tg_id).first()
+    if not driver and tg_id:
         driver = db.query(Driver).filter_by(telegram_id=tg_id).first()
     if not driver and phone:
         if is_google_phone:
@@ -2409,6 +2461,7 @@ def _issue_driver_login(db, sess, profile_photo_url: str = "") -> web.Response:
         new_phone = phone if is_google_phone else (_norm_phone(phone) if phone else "")
         driver = Driver(
             telegram_id=tg_id,
+            google_id=tg_id if is_google_phone else None,
             phone=new_phone or f"+{abs(tg_id)}",
             first_name=(sess.first_name or "").strip() or None,
             last_name=(sess.last_name or "").strip() or None,
@@ -2432,8 +2485,16 @@ def _issue_driver_login(db, sess, profile_photo_url: str = "") -> web.Response:
                         break
             if not driver:
                 return web.json_response({"status": "expired"})
-    elif profile_photo_url and not driver.profile_photo_url:
-        driver.profile_photo_url = profile_photo_url
+    else:
+        if is_google_phone and tg_id and not driver.google_id:
+            driver.google_id = tg_id
+        elif not is_google_phone and tg_id and tg_id > 0:
+            if driver.telegram_id and driver.telegram_id < 0 and not driver.google_id:
+                driver.google_id = driver.telegram_id
+            if not driver.telegram_id or driver.telegram_id < 0:
+                driver.telegram_id = tg_id
+        if profile_photo_url and not driver.profile_photo_url:
+            driver.profile_photo_url = profile_photo_url
 
     if driver.is_blocked:
         return web.json_response({"status": "blocked", "message": "Akkauntingiz bloklangan"})
@@ -2442,7 +2503,7 @@ def _issue_driver_login(db, sess, profile_photo_url: str = "") -> web.Response:
             and not _is_test_driver(driver.phone)):
         # Issue a token so the driver can upload documents inside the app
         # (instead of being redirected to the bot).
-        if tg_id and not driver.telegram_id:
+        if not is_google_phone and tg_id and (not driver.telegram_id or driver.telegram_id < 0):
             driver.telegram_id = tg_id
         driver.last_active = datetime.utcnow()
         db.commit()
@@ -2458,8 +2519,8 @@ def _issue_driver_login(db, sess, profile_photo_url: str = "") -> web.Response:
             "message": "Ilovada hujjatlaringizni yuklang.",
         })
 
-    # Link telegram_id if missing
-    if tg_id and not driver.telegram_id:
+    # Link telegram_id if missing or still synthetic
+    if not is_google_phone and tg_id and (not driver.telegram_id or driver.telegram_id < 0):
         driver.telegram_id = tg_id
     driver.last_active = datetime.utcnow()
     db.commit()
@@ -2629,6 +2690,214 @@ async def driver_google_callback(request: web.Request) -> web.Response:
 async def driver_google_verify_code(request: web.Request) -> web.Response:
     """POST /api/driver/google/verify-code"""
     return await driver_telegram_verify_code(request)
+
+
+@require_driver_auth
+async def driver_google_request_link(request: web.Request) -> web.Response:
+    """POST /api/driver/google/request-link
+
+    Body: {"phone": "+998901234567"}
+    Checks if an existing driver account owns `phone` and sends an ownership OTP to
+    link the caller's Google account onto that existing driver account.
+    """
+    from app.services.otp import create_and_send_otp, normalize_phone
+
+    driver: Driver = request["driver"]
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+
+    cp = normalize_phone(str(data.get("phone") or "")) if data.get("phone") else ""
+    if not (cp.startswith("+998") and len(cp) == 13):
+        return web.json_response({"error": "Telefon raqam noto'g'ri"}, status=400)
+
+    session = get_session()
+    try:
+        d = session.query(Driver).filter_by(id=driver.id).first()
+        if not d:
+            return web.json_response({"error": "Haydovchi topilmadi"}, status=404)
+
+        g_id = d.google_id or (d.telegram_id if (d.telegram_id or 0) < 0 else None)
+        if not g_id:
+            return web.json_response(
+                {"error": "Faqat Google akkauntini ulash mumkin"}, status=400
+            )
+
+        existing = (
+            session.query(Driver)
+            .filter(
+                or_(Driver.phone == cp, Driver.contact_phone == cp),
+                Driver.id != d.id,
+            )
+            .first()
+        )
+        if not existing:
+            return web.json_response({"found": False, "link_verification_required": False})
+        if existing.is_blocked:
+            return web.json_response(
+                {"error": "Bu raqamga tegishli haydovchi hisobi bloklangan"}, status=403
+            )
+        if existing.google_id and existing.google_id != g_id:
+            return web.json_response(
+                {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"}, status=409
+            )
+
+        bot = request.app.get("bot")
+        otp_res = await create_and_send_otp(
+            session,
+            existing.phone,
+            bot=bot,
+            recipient_type="driver",
+            purpose="link_driver",
+        )
+        if not otp_res.get("success"):
+            return web.json_response(
+                {
+                    "error": otp_res.get("message")
+                    or "Bu raqamda eski haydovchi hisobi bor. Uni ulash uchun avval Telegram botga /start yuboring.",
+                    "code": "link_otp_failed",
+                },
+                status=400,
+            )
+        return web.json_response(
+            {
+                "found": True,
+                "link_verification_required": True,
+                "phone": existing.phone,
+                "delivery": config.OTP_PROVIDER,
+                "message": (
+                    "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
+                    "qolish uchun yuborilgan tasdiqlash kodini kiriting."
+                ),
+                **({"dev_code": otp_res["dev_code"]} if otp_res.get("dev_code") else {}),
+            }
+        )
+    finally:
+        session.close()
+
+
+@require_driver_auth
+async def driver_google_confirm_link(request: web.Request) -> web.Response:
+    """POST /api/driver/google/confirm-link
+
+    Body: {"phone": "+998901234567", "code": "123456"}
+    Verifies OTP ownership of an existing driver phone account and attaches the
+    caller's Google identity to that existing driver account without losing data.
+    """
+    from app.models import BalanceTransaction, DriverDocumentImage, NotificationLog, Payment
+    from app.services.otp import normalize_phone, verify_otp
+
+    driver: Driver = request["driver"]
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+
+    cp = normalize_phone(str(data.get("phone") or "")) if data.get("phone") else ""
+    code = str(data.get("code") or "").strip()
+    if not (cp.startswith("+998") and len(cp) == 13) or not code:
+        return web.json_response({"error": "Telefon raqam va kod kerak"}, status=400)
+
+    session = get_session()
+    try:
+        d = session.query(Driver).filter_by(id=driver.id).first()
+        if not d:
+            return web.json_response({"error": "Haydovchi topilmadi"}, status=404)
+
+        g_id = d.google_id or (d.telegram_id if (d.telegram_id or 0) < 0 else None)
+        if not g_id:
+            return web.json_response(
+                {"error": "Faqat Google akkauntini ulash mumkin"}, status=400
+            )
+
+        target = (
+            session.query(Driver)
+            .filter(
+                or_(Driver.phone == cp, Driver.contact_phone == cp),
+                Driver.id != d.id,
+            )
+            .first()
+        )
+        if not target:
+            return web.json_response({"error": "Eski haydovchi hisobi topilmadi"}, status=404)
+        if target.is_blocked:
+            return web.json_response(
+                {"error": "Bu raqamga tegishli haydovchi hisobi bloklangan"}, status=403
+            )
+        if target.google_id and target.google_id != g_id:
+            return web.json_response(
+                {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"}, status=409
+            )
+
+        ok, msg = verify_otp(session, target.phone, code, purpose="link_driver")
+        if not ok:
+            return web.json_response({"error": msg}, status=400)
+
+        d.google_id = None
+        session.flush()
+
+        target.google_id = g_id
+        if not target.first_name and d.first_name:
+            target.first_name = d.first_name
+        if not target.last_name and d.last_name:
+            target.last_name = d.last_name
+        if not target.profile_photo_url and d.profile_photo_url:
+            target.profile_photo_url = d.profile_photo_url
+        target.last_active = datetime.utcnow()
+
+        if (d.phone or "").startswith("google:"):
+            has_orders = (
+                session.query(Order.id)
+                .filter(or_(Order.driver_id == d.id, Order.target_driver_id == d.id))
+                .first()
+                is not None
+            )
+            has_payments = session.query(Payment.id).filter_by(driver_id=d.id).first() is not None
+            has_tx = (
+                session.query(BalanceTransaction.id).filter_by(driver_id=d.id).first() is not None
+            )
+            has_docs = (
+                session.query(DriverDocumentImage.id).filter_by(driver_id=d.id).first() is not None
+            )
+            has_notif = (
+                session.query(NotificationLog.id).filter_by(driver_id=d.id).first() is not None
+            )
+            if not (has_orders or has_payments or has_tx or has_docs or has_notif):
+                session.delete(d)
+
+        session.commit()
+        session.refresh(target)
+
+        status = (
+            "documents_required"
+            if (
+                config.REQUIRE_DRIVER_DOCUMENTS
+                and not target.documents_submitted
+                and not _is_test_driver(target.phone)
+            )
+            else "verified"
+        )
+        jwt_token = _create_driver_token(target)
+        return web.json_response(
+            {
+                "success": True,
+                "linked": True,
+                "status": status,
+                "token": jwt_token,
+                "driver": _serialize_driver(target),
+            }
+        )
+    except Exception:
+        session.rollback()
+        logger.exception("Failed to confirm driver Google account link")
+        return web.json_response({"error": "Hisobni ulashda xatolik yuz berdi"}, status=500)
+    finally:
+        session.close()
 
 
 def _serialize_driver_order_message(msg: OrderMessage) -> dict:

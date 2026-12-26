@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../../src/components/Icon';
 import { Button } from '../../src/components/Button';
 import { Input } from '../../src/components/Input';
-import { updateProfile } from '../../src/api/auth';
+import { confirmGoogleLink, updateProfile } from '../../src/api/auth';
 import { useAuthStore } from '../../src/store/auth';
 import { useThemeStore } from '../../src/store/theme';
 import { typography, spacing, radius } from '../../src/theme';
@@ -60,10 +60,15 @@ export default function NameScreen() {
   const [newPhone, setNewPhone] = useState('+998 ');
   // Set only when the user typed a new working number they want shown on orders.
   const [contactToSave, setContactToSave] = useState<string | null>(null);
+  // Existing-account linking state (when a Google user enters a phone already registered via Telegram).
+  const [linkPhone, setLinkPhone] = useState<string | null>(null);
+  const [linkMessage, setLinkMessage] = useState('');
+  const [linkCode, setLinkCode] = useState('');
+  const [linkLoading, setLinkLoading] = useState(false);
 
   // Ism (majburiy) + Telefon (majburiy). Familiya is optional.
   const canContinue =
-    !!name.trim() && mode === 'confirmed' && isValidPhone(displayNumber);
+    !!name.trim() && mode === 'confirmed' && isValidPhone(displayNumber) && !linkPhone;
 
   const confirmRegistered = () => {
     // Guard: only confirm when there is a valid number to confirm, and never wipe a newly entered number.
@@ -95,12 +100,38 @@ export default function NameScreen() {
       };
       if (contactToSave) payload.contact_phone = contactToSave;
       const res = await updateProfile(payload);
-      setUser(res.user);
-      router.replace('/(tabs)/home');
-    } catch {
-      Alert.alert(t('common.error'), t('errors.networkError'));
+      if (res.link_verification_required && res.phone) {
+        setLinkPhone(res.phone);
+        setLinkMessage(res.message || '');
+        setLinkCode('');
+        return;
+      }
+      if (res.user) {
+        setUser(res.user);
+        router.replace('/(tabs)/home');
+      }
+    } catch (e: any) {
+      const serverMsg = e?.response?.data?.error;
+      Alert.alert(t('common.error'), serverMsg || t('errors.networkError'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleConfirmLink = async () => {
+    if (!linkPhone || linkCode.trim().length < 4) return;
+    setLinkLoading(true);
+    try {
+      const res = await confirmGoogleLink(linkPhone, linkCode.trim());
+      if (res.linked && res.user) {
+        setUser(res.user);
+        router.replace('/(tabs)/home');
+      }
+    } catch (e: any) {
+      const serverMsg = e?.response?.data?.error;
+      Alert.alert(t('common.error'), serverMsg || t('errors.networkError'));
+    } finally {
+      setLinkLoading(false);
     }
   };
 
@@ -203,6 +234,39 @@ export default function NameScreen() {
               </View>
             )}
           </View>
+          {linkPhone ? (
+            <View style={styles.linkCard}>
+              <Text style={styles.linkTitle}>{t('auth.contactTitle')}</Text>
+              <Text style={styles.linkBody}>{linkMessage}</Text>
+              <Input
+                label={t('telegramLogin.codeTitle')}
+                value={linkCode}
+                onChangeText={(v) => setLinkCode(v.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                keyboardType="number-pad"
+                maxLength={6}
+                autoFocus
+                containerStyle={{ marginTop: spacing.sm, marginBottom: spacing.sm }}
+              />
+              <Button
+                title={t('common.confirm')}
+                onPress={handleConfirmLink}
+                loading={linkLoading}
+                disabled={linkCode.trim().length < 4}
+                variant="primary"
+              />
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => {
+                  setLinkPhone(null);
+                  setLinkCode('');
+                }}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.cancelText}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </ScrollView>
 
         <View style={styles.footer}>
@@ -281,6 +345,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   pillTextConfirmed: { color: colors.success },
   pillTextGhost: { color: colors.text },
   editBox: { marginTop: spacing.md },
+  linkCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+  },
+  linkTitle: { ...typography.h3, color: colors.primary },
+  linkBody: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.xs, lineHeight: 19 },
   cancelBtn: { alignSelf: 'center', paddingVertical: spacing.md, marginTop: spacing.xs },
   cancelText: { ...typography.caption, color: colors.textSecondary, fontWeight: '600' },
   footer: { paddingBottom: spacing.lg, paddingTop: spacing.sm },

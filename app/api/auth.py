@@ -4,8 +4,10 @@ from datetime import datetime
 
 from aiohttp import web
 
+from sqlalchemy import or_
+
 from app.database import get_session
-from app.models import User
+from app.models import BonusTransaction, NotificationLog, Order, SavedAddress, User
 from app.services.otp import (
     create_and_send_otp,
     normalize_phone,
@@ -248,15 +250,65 @@ async def update_profile(request: web.Request) -> web.Response:
             cp = normalize_phone(str(data.get("contact_phone") or "")) if data.get("contact_phone") else ""
             if cp and not (cp.startswith("+998") and len(cp) == 13):
                 return web.json_response({"error": "Telefon raqam noto'g'ri"}, status=400)
-            u.contact_phone = cp or None
-            if cp and (u.phone or "").startswith("google:"):
+            is_google_shell = (u.phone or "").startswith("google:")
+            if cp and is_google_shell:
                 existing_phone = (
                     session.query(User)
-                    .filter(User.phone == cp, User.id != u.id)
+                    .filter(
+                        or_(User.phone == cp, User.contact_phone == cp),
+                        User.id != u.id,
+                    )
                     .first()
                 )
-                if not existing_phone:
-                    u.phone = cp
+                if existing_phone:
+                    if existing_phone.is_blocked:
+                        return web.json_response(
+                            {"error": "Bu raqamga tegishli hisob bloklangan"},
+                            status=403,
+                        )
+                    g_id = u.google_id or (u.telegram_id if (u.telegram_id or 0) < 0 else None)
+                    if existing_phone.google_id and g_id and existing_phone.google_id != g_id:
+                        return web.json_response(
+                            {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"},
+                            status=409,
+                        )
+                    bot = request.app.get("bot")
+                    otp_res = await create_and_send_otp(
+                        session,
+                        existing_phone.phone,
+                        bot=bot,
+                        recipient_type="passenger",
+                        purpose="link_passenger",
+                    )
+                    if not otp_res.get("success"):
+                        return web.json_response(
+                            {
+                                "success": False,
+                                "error": otp_res.get("message")
+                                or "Bu raqamda eski hisob bor. Uni ulash uchun avval Telegram botga /start yuboring.",
+                                "code": "link_otp_failed",
+                            },
+                            status=400,
+                        )
+                    return web.json_response(
+                        {
+                            "success": False,
+                            "link_verification_required": True,
+                            "phone": existing_phone.phone,
+                            "delivery": _cfg.OTP_PROVIDER,
+                            "message": (
+                                "Bu raqamda eski hisobingiz topildi. Ma'lumotlaringizni saqlab qolish "
+                                "uchun yuborilgan tasdiqlash kodini kiriting."
+                            ),
+                            **(
+                                {"dev_code": otp_res["dev_code"]}
+                                if otp_res.get("dev_code")
+                                else {}
+                            ),
+                        }
+                    )
+                u.phone = cp
+            u.contact_phone = cp or None
         if "language" in data and data["language"] in SUPPORTED_LANGUAGES:
             u.language = data["language"]
 
@@ -354,7 +406,9 @@ def _issue_passenger_login(db, sess, profile_photo_url: str = "") -> web.Respons
         return web.json_response({"status": "expired"})
 
     user = None
-    if sess.telegram_id:
+    if is_google_placeholder and sess.telegram_id:
+        user = db.query(User).filter_by(google_id=sess.telegram_id).first()
+    if not user and sess.telegram_id:
         user = db.query(User).filter_by(telegram_id=sess.telegram_id).first()
     if not user:
         user = db.query(User).filter_by(phone=phone).first()
@@ -364,6 +418,7 @@ def _issue_passenger_login(db, sess, profile_photo_url: str = "") -> web.Respons
         user = User(
             phone=phone,
             telegram_id=sess.telegram_id,
+            google_id=sess.telegram_id if is_google_placeholder else None,
             first_name=sess.first_name or None,
             last_name=sess.last_name or None,
             profile_photo_url=profile_photo_url or None,
@@ -373,8 +428,13 @@ def _issue_passenger_login(db, sess, profile_photo_url: str = "") -> web.Respons
         db.refresh(user)
         is_new = True
     else:
-        if sess.telegram_id and not user.telegram_id:
-            user.telegram_id = sess.telegram_id
+        if is_google_placeholder and sess.telegram_id and not user.google_id:
+            user.google_id = sess.telegram_id
+        elif not is_google_placeholder and sess.telegram_id and sess.telegram_id > 0:
+            if user.telegram_id and user.telegram_id < 0 and not user.google_id:
+                user.google_id = user.telegram_id
+            if not user.telegram_id or user.telegram_id < 0:
+                user.telegram_id = sess.telegram_id
         if sess.first_name and not user.first_name:
             user.first_name = sess.first_name
         if profile_photo_url and not user.profile_photo_url:
@@ -649,4 +709,112 @@ async def google_callback(request: web.Request) -> web.Response:
 async def google_verify_code(request: web.Request) -> web.Response:
     """POST /api/auth/google/verify-code"""
     return await telegram_verify_code(request)
+
+
+@require_auth
+async def google_confirm_link(request: web.Request) -> web.Response:
+    """POST /api/auth/google/confirm-link
+
+    Body: {"phone": "+998901234567", "code": "123456"}
+    Verifies OTP ownership of an existing phone account and links the caller's
+    Google identity onto that existing account without losing any prior data.
+    """
+    user: User = request["user"]
+    try:
+        data = await read_json_object(request)
+        phone_raw = read_str(data, "phone", max_length=30)
+        code = read_str(data, "code", max_length=20)
+    except BodyError as e:
+        return e.response
+
+    if not phone_raw or not code:
+        return web.json_response({"error": "Telefon raqam va kod kerak"}, status=400)
+
+    cp = normalize_phone(phone_raw)
+    if not (cp.startswith("+998") and len(cp) == 13):
+        return web.json_response({"error": "Telefon raqam noto'g'ri"}, status=400)
+
+    session = get_session()
+    try:
+        u = session.query(User).filter_by(id=user.id).first()
+        if not u:
+            return web.json_response({"error": "User not found"}, status=404)
+
+        g_id = u.google_id or (u.telegram_id if (u.telegram_id or 0) < 0 else None)
+        if not g_id:
+            return web.json_response(
+                {"error": "Faqat Google akkauntini ulash mumkin"}, status=400
+            )
+
+        target = (
+            session.query(User)
+            .filter(
+                or_(User.phone == cp, User.contact_phone == cp),
+                User.id != u.id,
+            )
+            .first()
+        )
+        if not target:
+            return web.json_response({"error": "Eski hisob topilmadi"}, status=404)
+        if target.is_blocked:
+            return web.json_response({"error": "Bu raqamga tegishli hisob bloklangan"}, status=403)
+        if target.google_id and target.google_id != g_id:
+            return web.json_response(
+                {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"}, status=409
+            )
+
+        ok, msg = verify_otp(session, target.phone, code, purpose="link_passenger")
+        if not ok:
+            return web.json_response({"error": msg}, status=400)
+
+        # Detach google_id from the temporary Google shell first so UNIQUE(google_id) holds.
+        u.google_id = None
+        session.flush()
+
+        target.google_id = g_id
+        if not target.first_name and u.first_name:
+            target.first_name = u.first_name
+        if not target.last_name and u.last_name:
+            target.last_name = u.last_name
+        if not target.profile_photo_url and u.profile_photo_url:
+            target.profile_photo_url = u.profile_photo_url
+        target.last_active = datetime.utcnow()
+
+        # Remove empty temporary Google shell row if it has no associated records.
+        if (u.phone or "").startswith("google:"):
+            has_orders = session.query(Order.id).filter_by(passenger_id=u.id).first() is not None
+            has_addr = session.query(SavedAddress.id).filter_by(user_id=u.id).first() is not None
+            has_bonus = session.query(BonusTransaction.id).filter_by(user_id=u.id).first() is not None
+            has_notif = session.query(NotificationLog.id).filter_by(user_id=u.id).first() is not None
+            has_refs = session.query(User.id).filter_by(referred_by_user_id=u.id).first() is not None
+            if not (has_orders or has_addr or has_bonus or has_notif or has_refs):
+                session.delete(u)
+
+        session.commit()
+        session.refresh(target)
+
+        jwt_token = create_token(target.id, target.phone)
+        return web.json_response(
+            {
+                "success": True,
+                "linked": True,
+                "token": jwt_token,
+                "user": {
+                    "id": target.id,
+                    "phone": target.phone,
+                    "contact_phone": target.contact_phone,
+                    "first_name": target.first_name,
+                    "last_name": target.last_name,
+                    "language": target.language,
+                    "bonus_balance": target.bonus_balance,
+                    "profile_photo_url": target.profile_photo_url,
+                },
+            }
+        )
+    except Exception:
+        session.rollback()
+        logger.exception("Failed to confirm passenger Google account link")
+        return web.json_response({"error": "Hisobni ulashda xatolik yuz berdi"}, status=500)
+    finally:
+        session.close()
 

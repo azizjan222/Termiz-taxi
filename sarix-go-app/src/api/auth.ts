@@ -56,8 +56,18 @@ export async function getMe(options?: { skipUnauthorizedHandler?: boolean; timeo
   return response.data;
 }
 
-export async function updateProfile(data: Partial<User>): Promise<{ user: User }> {
-  const response = await api.patch<{ user: User; success: boolean }>('/api/auth/me', data);
+export interface UpdateProfileResponse {
+  success?: boolean;
+  user?: User;
+  link_verification_required?: boolean;
+  phone?: string;
+  delivery?: string;
+  message?: string;
+  dev_code?: string;
+}
+
+export async function updateProfile(data: Partial<User>): Promise<UpdateProfileResponse> {
+  const response = await api.patch<UpdateProfileResponse>('/api/auth/me', data);
   return response.data;
 }
 
@@ -166,6 +176,28 @@ export async function googleLogin(payload: {
 }): Promise<TelegramCheckResponse> {
   const response = await api.post<TelegramCheckResponse>('/api/auth/google', payload);
   if (response.data.status === 'verified' && response.data.token) {
+    await setAuthToken(response.data.token);
+  }
+  return response.data;
+}
+
+export interface ConfirmGoogleLinkResponse {
+  success: boolean;
+  linked?: boolean;
+  token?: string;
+  user?: User;
+  error?: string;
+}
+
+export async function confirmGoogleLink(
+  phone: string,
+  code: string
+): Promise<ConfirmGoogleLinkResponse> {
+  const response = await api.post<ConfirmGoogleLinkResponse>('/api/auth/google/confirm-link', {
+    phone,
+    code,
+  });
+  if (response.data.linked && response.data.token) {
     await setAuthToken(response.data.token);
   }
   return response.data;

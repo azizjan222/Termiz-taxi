@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { Icon } from '../src/components/Icon';
 import {
@@ -28,8 +29,44 @@ const BLUE_GRADIENT: [string, string, string] = ['#064E3B', '#0F766E', '#0D9488'
 
 // Must match LOGIN_CODE_LENGTH in app/services/telegram_auth.py.
 const CODE_LENGTH = 6;
+const PENDING_GOOGLE_TOKEN_KEY = '@sarixgo-driver/pending_google_token';
+const PENDING_GOOGLE_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 type AuthProvider = 'telegram' | 'google';
+
+async function savePendingGoogleToken(sessionToken: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      PENDING_GOOGLE_TOKEN_KEY,
+      JSON.stringify({ token: sessionToken, createdAt: Date.now() })
+    );
+  } catch {}
+}
+
+async function clearPendingGoogleToken(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(PENDING_GOOGLE_TOKEN_KEY);
+  } catch {}
+}
+
+async function matchesStoredGoogleToken(incomingToken: string): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_GOOGLE_TOKEN_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { token?: string; createdAt?: number };
+    if (
+      typeof parsed?.token !== 'string' ||
+      typeof parsed?.createdAt !== 'number' ||
+      Date.now() - parsed.createdAt > PENDING_GOOGLE_TOKEN_TTL_MS
+    ) {
+      await clearPendingGoogleToken();
+      return false;
+    }
+    return parsed.token === incomingToken;
+  } catch {
+    return false;
+  }
+}
 
 function parseGoogleCallbackParams(url: string): { token: string; code: string } | null {
   try {
@@ -89,12 +126,14 @@ export default function LoginScreen() {
     (r: TgCheckResponse) => {
       if (r.status === 'verified' && r.driver) {
         pendingGoogleTokenRef.current = null;
+        void clearPendingGoogleToken();
         setDriver(r.driver);
         router.replace('/(main)/orders');
         return true;
       }
       if (r.status === 'documents_required') {
         pendingGoogleTokenRef.current = null;
+        void clearPendingGoogleToken();
         if (r.driver) setDriver(r.driver);
         router.replace('/driver-documents');
         return true;
@@ -145,6 +184,7 @@ export default function LoginScreen() {
           setTgToken(null);
           setTgDeepLink(null);
           pendingGoogleTokenRef.current = null;
+          void clearPendingGoogleToken();
         } else if (status === 'pending') {
           setError(
             provider === 'google'
@@ -157,6 +197,7 @@ export default function LoginScreen() {
           setTgToken(null);
           setTgDeepLink(null);
           pendingGoogleTokenRef.current = null;
+          void clearPendingGoogleToken();
         } else {
           setError(t('auth.errRetry'));
         }
@@ -169,13 +210,17 @@ export default function LoginScreen() {
   );
 
   const handleGoogleDeepLink = useCallback(
-    (incomingToken: string, incomingCode: string) => {
-      if (
-        !pendingGoogleTokenRef.current ||
-        incomingToken !== pendingGoogleTokenRef.current
-      ) {
+    async (incomingToken: string, incomingCode: string) => {
+      const matchesMemory =
+        Boolean(pendingGoogleTokenRef.current) &&
+        incomingToken === pendingGoogleTokenRef.current;
+      const matchesStorage = matchesMemory
+        ? true
+        : await matchesStoredGoogleToken(incomingToken);
+      if (!matchesStorage) {
         return;
       }
+      pendingGoogleTokenRef.current = incomingToken;
       setAuthProvider('google');
       setTgToken(incomingToken);
       setCode(incomingCode);
@@ -190,15 +235,25 @@ export default function LoginScreen() {
     const incomingToken = typeof params.google_token === 'string' ? params.google_token.trim() : '';
     const incomingCode = typeof params.code === 'string' ? params.code.replace(/\D/g, '') : '';
     if (incomingToken && incomingCode.length === CODE_LENGTH) {
-      handleGoogleDeepLink(incomingToken, incomingCode);
+      void handleGoogleDeepLink(incomingToken, incomingCode);
     }
   }, [params.google_token, params.code, handleGoogleDeepLink]);
 
   useEffect(() => {
+    Linking.getInitialURL()
+      .then((initialUrl) => {
+        if (!initialUrl) return;
+        const parsed = parseGoogleCallbackParams(initialUrl);
+        if (parsed) {
+          void handleGoogleDeepLink(parsed.token, parsed.code);
+        }
+      })
+      .catch(() => {});
+
     const sub = Linking.addEventListener('url', ({ url }) => {
       const parsed = parseGoogleCallbackParams(url);
       if (parsed) {
-        handleGoogleDeepLink(parsed.token, parsed.code);
+        void handleGoogleDeepLink(parsed.token, parsed.code);
       }
     });
     return () => sub.remove();
@@ -211,6 +266,7 @@ export default function LoginScreen() {
     try {
       const res = await telegramStart();
       pendingGoogleTokenRef.current = null;
+      void clearPendingGoogleToken();
       setAuthProvider('telegram');
       setTgToken(res.token);
       setTgDeepLink(res.deep_link || null);
@@ -240,6 +296,7 @@ export default function LoginScreen() {
         return;
       }
       pendingGoogleTokenRef.current = res.token;
+      await savePendingGoogleToken(res.token);
       setAuthProvider('google');
       setTgToken(res.token);
       setTgDeepLink(res.auth_url || null);
@@ -353,6 +410,7 @@ export default function LoginScreen() {
                       setTgToken(null);
                       setTgDeepLink(null);
                       pendingGoogleTokenRef.current = null;
+                      void clearPendingGoogleToken();
                       setCode('');
                       setError('');
                     }}

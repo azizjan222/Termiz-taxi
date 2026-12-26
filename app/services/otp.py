@@ -46,6 +46,7 @@ async def create_and_send_otp(
     phone: str,
     bot=None,
     recipient_type: str = "passenger",
+    purpose: Optional[str] = None,
 ) -> dict:
     """Create OTP record and send via configured provider.
 
@@ -101,12 +102,13 @@ async def create_and_send_otp(
         OtpCode.is_used == False,  # noqa: E712
     ).update({"is_used": True})
 
+    effective_purpose = purpose or ("driver" if recipient_type == "driver" else "passenger")
     otp = OtpCode(
         phone=phone,
         code=code,
         # Bind the code to the flow that requested it, so a passenger code cannot be
         # redeemed at the driver verify endpoint (or vice versa).
-        purpose="driver" if recipient_type == "driver" else "passenger",
+        purpose=effective_purpose,
         expires_at=expires_at,
     )
     session.add(otp)
@@ -222,36 +224,42 @@ async def _send_via_telegram(
     if recipient_type == "driver":
         recipient = (
             session.query(Driver)
-            .filter(Driver.phone.in_(variants))
+            .filter(Driver.phone.in_(variants), Driver.telegram_id > 0)
             .first()
         )
-        if (not recipient or not recipient.telegram_id):
+        if not recipient or not recipient.telegram_id or recipient.telegram_id <= 0:
             fallback_user = (
                 session.query(User)
-                .filter(or_(User.phone.in_(variants), User.contact_phone.in_(variants)))
+                .filter(
+                    or_(User.phone.in_(variants), User.contact_phone.in_(variants)),
+                    User.telegram_id > 0,
+                )
                 .first()
             )
-            if fallback_user and fallback_user.telegram_id:
+            if fallback_user and fallback_user.telegram_id and fallback_user.telegram_id > 0:
                 recipient = fallback_user
     elif recipient_type == "passenger":
         recipient = (
             session.query(User)
-            .filter(or_(User.phone.in_(variants), User.contact_phone.in_(variants)))
+            .filter(
+                or_(User.phone.in_(variants), User.contact_phone.in_(variants)),
+                User.telegram_id > 0,
+            )
             .first()
         )
-        if (not recipient or not recipient.telegram_id):
+        if not recipient or not recipient.telegram_id or recipient.telegram_id <= 0:
             fallback_driver = (
                 session.query(Driver)
-                .filter(Driver.phone.in_(variants))
+                .filter(Driver.phone.in_(variants), Driver.telegram_id > 0)
                 .first()
             )
-            if fallback_driver and fallback_driver.telegram_id:
+            if fallback_driver and fallback_driver.telegram_id and fallback_driver.telegram_id > 0:
                 recipient = fallback_driver
     else:
         logger.error("Unknown OTP recipient type: %s", recipient_type)
         return False, "OTP qabul qiluvchi turi noto'g'ri"
 
-    if not recipient or not recipient.telegram_id:
+    if not recipient or not recipient.telegram_id or recipient.telegram_id <= 0:
         return (
             False,
             "Telegram orqali yuborish uchun avval botga /start yuboring",
@@ -359,9 +367,7 @@ def verify_otp(
         OtpCode.phone == phone,
         OtpCode.is_used == False,  # noqa: E712
     )
-    if purpose == "driver":
-        query = query.filter(OtpCode.purpose == "driver")
-    else:
+    if purpose == "passenger":
         # Passenger: accept explicit 'passenger' plus legacy rows with no purpose set.
         query = query.filter(
             or_(
@@ -370,6 +376,8 @@ def verify_otp(
                 OtpCode.purpose == "",
             )
         )
+    else:
+        query = query.filter(OtpCode.purpose == purpose)
 
     otp = query.order_by(OtpCode.created_at.desc()).first()
 

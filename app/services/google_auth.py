@@ -243,6 +243,19 @@ def render_google_code_page(
       margin-bottom: 20px;
       user-select: all;
     }}
+    .copy-btn {{
+      display: block;
+      width: 100%;
+      background: #EFF6FF;
+      color: #1565E0;
+      border: 1px solid #BFDBFE;
+      font-weight: 700;
+      font-size: 15px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      cursor: pointer;
+    }}
     .btn {{
       display: block;
       width: 100%;
@@ -261,14 +274,28 @@ def render_google_code_page(
     <div class="badge">✓</div>
     <h1>Google tasdiqlandi!</h1>
     {email_line}
-    <p class="hint">Ilovaga qaytib quyidagi 6 xonali kodni kiriting yoki pastdagi tugmani bosing:</p>
-    <div class="code">{safe_code}</div>
+    <p class="hint">Ilova avtomatik ochiladi. Agar kod so‘ralsa, quyidagi 6 xonali kodni kiriting:</p>
+    <div class="code" id="login-code">{safe_code}</div>
+    <button type="button" class="copy-btn" id="copy-btn">Kodni nusxalash</button>
     <a class="btn" href="{safe_link}">Ilovaga qaytish</a>
   </div>
   <script>
-    setTimeout(function () {{
-      window.location.href = "{safe_link}";
-    }}, 400);
+    (function () {{
+      var codeText = "{safe_code}";
+      var copyBtn = document.getElementById("copy-btn");
+      if (copyBtn) {{
+        copyBtn.addEventListener("click", function () {{
+          if (navigator.clipboard && navigator.clipboard.writeText) {{
+            navigator.clipboard.writeText(codeText).then(function () {{
+              copyBtn.textContent = "Nusxalandi ✓";
+            }}).catch(function () {{}});
+          }}
+        }});
+      }}
+      setTimeout(function () {{
+        window.location.href = "{safe_link}";
+      }}, 1600);
+    }})();
   </script>
 </body>
 </html>"""

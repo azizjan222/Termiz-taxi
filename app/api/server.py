@@ -592,6 +592,7 @@ def create_app(bot=None) -> web.Application:
     app.router.add_get("/api/auth/google/authorize", auth_api.google_authorize)
     app.router.add_get("/api/auth/google/callback", auth_api.google_callback)
     app.router.add_post("/api/auth/google/verify-code", auth_api.google_verify_code)
+    app.router.add_post("/api/auth/google/confirm-link", auth_api.google_confirm_link)
     app.router.add_get("/api/auth/me", auth_api.me)
     app.router.add_patch("/api/auth/me", auth_api.update_profile)
 
@@ -624,6 +625,12 @@ def create_app(bot=None) -> web.Application:
     app.router.add_get("/api/driver/google/callback", drivers_api.driver_google_callback)
     app.router.add_post(
         "/api/driver/google/verify-code", drivers_api.driver_google_verify_code
+    )
+    app.router.add_post(
+        "/api/driver/google/request-link", drivers_api.driver_google_request_link
+    )
+    app.router.add_post(
+        "/api/driver/google/confirm-link", drivers_api.driver_google_confirm_link
     )
     app.router.add_get("/api/driver/me", drivers_api.driver_me)
     app.router.add_patch("/api/driver/me", drivers_api.driver_update_me)

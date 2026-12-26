@@ -160,3 +160,175 @@ async def test_passenger_google_start_and_verify_code(db):
     assert user_row is not None
     assert user_row.phone == "+998912345678"
 
+
+async def test_passenger_google_links_existing_telegram_account_preserving_data(db, monkeypatch):
+    from app import config
+    from app.models import OtpCode
+
+    monkeypatch.setattr(config, "OTP_PROVIDER", "mock")
+    monkeypatch.setattr(config, "OTP_RESEND_COOLDOWN_SECONDS", 0)
+
+    # 1. Existing Telegram passenger with bonus balance and real positive telegram_id
+    existing = User(
+        phone="+998901112233",
+        telegram_id=555111222,
+        first_name="Aziz",
+        bonus_balance=15000,
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    existing_id = existing.id
+
+    # 2. Same user signs in via Google
+    async def fake_verify(*, id_token="", access_token=""):
+        return {
+            "sub": "google-link-passenger-999",
+            "email": "aziz@example.com",
+            "first_name": "Aziz",
+            "last_name": "",
+            "picture": "https://example.com/p.jpg",
+        }
+
+    monkeypatch.setattr(gauth, "verify_google_token", fake_verify)
+    client = await _client()
+    try:
+        login_res = await client.post("/api/auth/google", json={"id_token": "tok"})
+        assert login_res.status == 200
+        login_body = await login_res.json()
+        shell_token = login_body["token"]
+        shell_id = login_body["user"]["id"]
+        assert shell_id != existing_id
+
+        # 3. User enters their old phone number on profile/name screen -> triggers OTP link
+        patch_res = await client.patch(
+            "/api/auth/me",
+            json={"first_name": "Aziz", "contact_phone": "+998901112233"},
+            headers={"Authorization": f"Bearer {shell_token}"},
+        )
+        assert patch_res.status == 200
+        patch_body = await patch_res.json()
+        assert patch_body["link_verification_required"] is True
+        assert patch_body["phone"] == "+998901112233"
+
+        otp_row = (
+            db.query(OtpCode)
+            .filter_by(phone="+998901112233", purpose="link_passenger", is_used=False)
+            .first()
+        )
+        assert otp_row is not None
+
+        # 4. Confirm link with OTP -> switches to OLD account & preserves bonus_balance
+        confirm_res = await client.post(
+            "/api/auth/google/confirm-link",
+            json={"phone": "+998901112233", "code": otp_row.code},
+            headers={"Authorization": f"Bearer {shell_token}"},
+        )
+        assert confirm_res.status == 200
+        confirm_body = await confirm_res.json()
+        assert confirm_body["linked"] is True
+        assert confirm_body["token"]
+        assert confirm_body["user"]["id"] == existing_id
+        assert confirm_body["user"]["bonus_balance"] == 15000
+
+        # 5. Future Google logins go directly into the OLD account
+        again_res = await client.post("/api/auth/google", json={"id_token": "tok"})
+        assert again_res.status == 200
+        again_body = await again_res.json()
+        assert again_body["user"]["id"] == existing_id
+        assert again_body["user"]["bonus_balance"] == 15000
+    finally:
+        await client.close()
+
+    # Empty temporary Google shell row was cleaned up
+    assert db.query(User).filter_by(id=shell_id).first() is None
+    db.expire_all()
+    refreshed = db.query(User).filter_by(id=existing_id).first()
+    assert refreshed is not None
+    assert refreshed.telegram_id == 555111222
+    assert refreshed.google_id == gauth.google_sub_to_telegram_id("google-link-passenger-999")
+
+
+async def test_driver_google_links_existing_telegram_driver_preserving_balance(db, monkeypatch):
+    from app import config
+    from app.models import OtpCode
+
+    monkeypatch.setattr(config, "OTP_PROVIDER", "mock")
+    monkeypatch.setattr(config, "OTP_RESEND_COOLDOWN_SECONDS", 0)
+
+    # 1. Existing verified Telegram driver with balance & car info
+    existing = Driver(
+        phone="+998909998877",
+        telegram_id=777888999,
+        first_name="Bobur",
+        car_model="Cobalt",
+        car_number="75A123BC",
+        balance=85000,
+        documents_submitted=True,
+        is_verified=True,
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    existing_id = existing.id
+
+    async def fake_verify(*, id_token="", access_token=""):
+        return {
+            "sub": "google-link-driver-888",
+            "email": "bobur@example.com",
+            "first_name": "Bobur",
+            "last_name": "",
+            "picture": "",
+        }
+
+    monkeypatch.setattr(gauth, "verify_google_token", fake_verify)
+    client = await _client()
+    try:
+        login_res = await client.post("/api/driver/google", json={"id_token": "dtok"})
+        assert login_res.status == 200
+        login_body = await login_res.json()
+        shell_token = login_body["token"]
+        shell_id = login_body["driver"]["id"]
+        assert shell_id != existing_id
+
+        req_res = await client.post(
+            "/api/driver/google/request-link",
+            json={"phone": "+998909998877"},
+            headers={"Authorization": f"Bearer {shell_token}"},
+        )
+        assert req_res.status == 200
+        req_body = await req_res.json()
+        assert req_body["link_verification_required"] is True
+
+        otp_row = (
+            db.query(OtpCode)
+            .filter_by(phone="+998909998877", purpose="link_driver", is_used=False)
+            .first()
+        )
+        assert otp_row is not None
+
+        confirm_res = await client.post(
+            "/api/driver/google/confirm-link",
+            json={"phone": "+998909998877", "code": otp_row.code},
+            headers={"Authorization": f"Bearer {shell_token}"},
+        )
+        assert confirm_res.status == 200
+        confirm_body = await confirm_res.json()
+        assert confirm_body["linked"] is True
+        assert confirm_body["status"] == "verified"
+        assert confirm_body["driver"]["id"] == existing_id
+        assert confirm_body["driver"]["balance"] == 85000
+        assert confirm_body["driver"]["car_model"] == "Cobalt"
+
+        # Future Google logins go directly into verified OLD driver account
+        again_res = await client.post("/api/driver/google", json={"id_token": "dtok"})
+        assert again_res.status == 200
+        again_body = await again_res.json()
+        assert again_body["status"] == "verified"
+        assert again_body["driver"]["id"] == existing_id
+    finally:
+        await client.close()
+
+    assert db.query(Driver).filter_by(id=shell_id).first() is None
+
+
