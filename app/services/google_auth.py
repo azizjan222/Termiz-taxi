@@ -177,13 +177,13 @@ async def exchange_google_code(code: str, redirect_uri: str) -> dict | None:
 
 def render_google_code_page(
     *,
-    login_code: str,
+    login_code: str = "",
     deep_link: str,
     email: str = "",
     app_title: str = "Sarix Go Driver",
 ) -> str:
-    """Render a mobile-friendly HTML page showing the 6-digit login code and deep link."""
-    safe_code = html.escape(login_code)
+    """Render a mobile-friendly HTML page redirecting back into the app."""
+    del login_code
     safe_link = html.escape(deep_link, quote=True)
     safe_email = html.escape(email)
     safe_title = html.escape(app_title)
@@ -274,28 +274,11 @@ def render_google_code_page(
     <div class="badge">✓</div>
     <h1>Google tasdiqlandi!</h1>
     {email_line}
-    <p class="hint">Ilova avtomatik ochiladi. Agar kod so‘ralsa, quyidagi 6 xonali kodni kiriting:</p>
-    <div class="code" id="login-code">{safe_code}</div>
-    <button type="button" class="copy-btn" id="copy-btn">Kodni nusxalash</button>
+    <p class="hint">Ilovaga avtomatik qaytilmoqda...</p>
     <a class="btn" href="{safe_link}">Ilovaga qaytish</a>
   </div>
   <script>
-    (function () {{
-      var codeText = "{safe_code}";
-      var copyBtn = document.getElementById("copy-btn");
-      if (copyBtn) {{
-        copyBtn.addEventListener("click", function () {{
-          if (navigator.clipboard && navigator.clipboard.writeText) {{
-            navigator.clipboard.writeText(codeText).then(function () {{
-              copyBtn.textContent = "Nusxalandi ✓";
-            }}).catch(function () {{}});
-          }}
-        }});
-      }}
-      setTimeout(function () {{
-        window.location.href = "{safe_link}";
-      }}, 1600);
-    }})();
+    window.location.replace("{safe_link}");
   </script>
 </body>
 </html>"""

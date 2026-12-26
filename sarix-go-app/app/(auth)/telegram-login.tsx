@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as ExpoLinking from 'expo-linking';
 import { useTranslation } from 'react-i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -77,13 +78,29 @@ async function matchesStoredGoogleToken(incomingToken: string): Promise<boolean>
   }
 }
 
+function firstParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : '';
+  return typeof value === 'string' ? value : '';
+}
+
+// Hermes/React Native's URLSearchParams.get() throws "not implemented", so parse
+// query parameters directly without relying on URLSearchParams.
 function parseGoogleCallbackParams(url: string): { token: string; code: string } | null {
   try {
     const queryIdx = url.indexOf('?');
     if (queryIdx === -1) return null;
-    const params = new URLSearchParams(url.slice(queryIdx + 1));
-    const googleToken = (params.get('google_token') || '').trim();
-    const code = (params.get('code') || '').replace(/\D/g, '');
+    const hashIdx = url.indexOf('#', queryIdx);
+    const rawQuery = hashIdx === -1 ? url.slice(queryIdx + 1) : url.slice(queryIdx + 1, hashIdx);
+    let googleToken = '';
+    let code = '';
+    for (const pair of rawQuery.split('&')) {
+      const eqIdx = pair.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = decodeURIComponent(pair.slice(0, eqIdx)).trim();
+      const val = decodeURIComponent(pair.slice(eqIdx + 1).replace(/\+/g, ' '));
+      if (key === 'google_token') googleToken = val.trim();
+      else if (key === 'code') code = val.replace(/\D/g, '');
+    }
     if (!googleToken || code.length !== CODE_LENGTH) return null;
     return { token: googleToken, code };
   } catch {
@@ -93,7 +110,8 @@ function parseGoogleCallbackParams(url: string): { token: string; code: string }
 
 export default function TelegramLoginScreen() {
   const { t, i18n } = useTranslation();
-  const params = useLocalSearchParams<{ google_token?: string; code?: string }>();
+  const params = useLocalSearchParams<{ google_token?: string | string[]; code?: string | string[] }>();
+  const incomingUrl = ExpoLinking.useURL();
   const colors = useThemeStore((s) => s.colors);
   const styles = useMemo(() => createStyles(colors), [colors]);
   const setUser = useAuthStore((s) => s.setUser);
@@ -222,12 +240,20 @@ export default function TelegramLoginScreen() {
 
   // Auto-complete Google login when the browser redirects back to sarixgo://telegram-login
   useEffect(() => {
-    const incomingToken = typeof params.google_token === 'string' ? params.google_token.trim() : '';
-    const incomingCode = typeof params.code === 'string' ? params.code.replace(/\D/g, '') : '';
+    const incomingToken = firstParam(params.google_token).trim();
+    const incomingCode = firstParam(params.code).replace(/\D/g, '');
     if (incomingToken && incomingCode.length === CODE_LENGTH) {
       void handleGoogleDeepLink(incomingToken, incomingCode);
     }
   }, [params.google_token, params.code, handleGoogleDeepLink]);
+
+  useEffect(() => {
+    if (!incomingUrl) return;
+    const parsed = parseGoogleCallbackParams(incomingUrl);
+    if (parsed) {
+      void handleGoogleDeepLink(parsed.token, parsed.code);
+    }
+  }, [incomingUrl, handleGoogleDeepLink]);
 
   useEffect(() => {
     Linking.getInitialURL()
@@ -351,14 +377,41 @@ export default function TelegramLoginScreen() {
             </Animated.View>
 
             <Animated.View style={[styles.body, { opacity: fade, transform: [{ translateY: slide }] }]}>
-              {waiting ? (
+              {waiting && authProvider === 'google' ? (
+                <View style={styles.waitingBox}>
+                  <ActivityIndicator size="large" color="#FFFFFF" />
+                  <Text style={styles.waitingText}>{t('telegramLogin.googleButton')}</Text>
+                  {error ? <Text style={styles.errorText}>{error}</Text> : null}
+                  {deepLink && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (/^https?:\/\//i.test(deepLink)) {
+                          Linking.openURL(deepLink).catch(() => {
+                            setError(t('errors.networkError'));
+                          });
+                        }
+                      }}
+                    >
+                      <Text style={styles.linkText}>{t('telegramLogin.reopenGoogle')}</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      setWaiting(false);
+                      setToken(null);
+                      pendingGoogleTokenRef.current = null;
+                      void clearPendingGoogleToken();
+                      setCode('');
+                      setError('');
+                    }}
+                  >
+                    <Text style={styles.backText}>{`\u2190 ${t('telegramLogin.restart')}`}</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : waiting ? (
                 <View style={styles.waitingBox}>
                   <Text style={styles.waitingText}>{t('telegramLogin.codeTitle')}</Text>
-                  <Text style={styles.waitingHint}>
-                    {authProvider === 'google'
-                      ? t('telegramLogin.googleCodeHint')
-                      : t('telegramLogin.codeHint')}
-                  </Text>
+                  <Text style={styles.waitingHint}>{t('telegramLogin.codeHint')}</Text>
                   <TextInput
                     style={styles.codeInput}
                     value={code}
@@ -382,20 +435,12 @@ export default function TelegramLoginScreen() {
                       onPress={() => {
                         if (/^(https?:|tg:)/i.test(deepLink)) {
                           Linking.openURL(deepLink).catch(() => {
-                            setError(
-                              authProvider === 'google'
-                                ? t('errors.networkError')
-                                : t('telegramLogin.cannotOpenTelegram')
-                            );
+                            setError(t('telegramLogin.cannotOpenTelegram'));
                           });
                         }
                       }}
                     >
-                      <Text style={styles.linkText}>
-                        {authProvider === 'google'
-                          ? t('telegramLogin.reopenGoogle')
-                          : t('telegramLogin.openAgain')}
-                      </Text>
+                      <Text style={styles.linkText}>{t('telegramLogin.openAgain')}</Text>
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity
@@ -423,7 +468,7 @@ export default function TelegramLoginScreen() {
             </Animated.View>
 
             <Animated.View style={[styles.footer, { opacity: fade }]}>
-              {waiting ? (
+              {waiting && authProvider === 'google' ? null : waiting ? (
                 <TouchableOpacity
                   style={[styles.telegramBtn, !canVerify && styles.btnDisabled]}
                   onPress={submitCode}
