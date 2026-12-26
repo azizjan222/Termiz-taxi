@@ -701,7 +701,11 @@ async def google_callback(request: web.Request) -> web.Response:
             email=profile.get("email") or "",
             app_title="Sarix Go",
         )
-        return web.Response(text=page, content_type="text/html")
+        return web.Response(
+            text=page,
+            content_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
     finally:
         db.close()
 

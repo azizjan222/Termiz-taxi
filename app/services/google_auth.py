@@ -1,6 +1,7 @@
 """Google Sign-In / OAuth 2.0 helper service for driver and passenger apps."""
 import hashlib
 import html
+import json
 import logging
 from urllib.parse import urlencode
 
@@ -175,6 +176,9 @@ async def exchange_google_code(code: str, redirect_uri: str) -> dict | None:
     return await verify_google_token(id_token=id_token, access_token=access_token)
 
 
+_ALLOWED_DEEP_LINK_SCHEMES = ("sarixgo://", "sarixgodriver://")
+
+
 def render_google_code_page(
     *,
     login_code: str = "",
@@ -184,7 +188,14 @@ def render_google_code_page(
 ) -> str:
     """Render a mobile-friendly HTML page redirecting back into the app."""
     del login_code
-    safe_link = html.escape(deep_link, quote=True)
+    clean_link = (deep_link or "").strip()
+    if (
+        not clean_link.startswith(_ALLOWED_DEEP_LINK_SCHEMES)
+        or any(ch.isspace() or ord(ch) < 32 for ch in clean_link)
+    ):
+        raise ValueError("Invalid mobile deep link scheme")
+    safe_link = html.escape(clean_link, quote=True)
+    js_link = json.dumps(clean_link).replace("</", "<\\/")
     safe_email = html.escape(email)
     safe_title = html.escape(app_title)
     email_line = f"<p class='email'>{safe_email}</p>" if safe_email else ""
@@ -231,31 +242,6 @@ def render_google_code_page(
     h1 {{ font-size: 22px; font-weight: 800; margin-bottom: 8px; }}
     .email {{ font-size: 14px; color: #64748B; margin-bottom: 16px; }}
     .hint {{ font-size: 15px; color: #475569; line-height: 1.45; margin-bottom: 20px; }}
-    .code {{
-      font-size: 36px;
-      font-weight: 800;
-      letter-spacing: 8px;
-      color: #1565E0;
-      background: #F1F5F9;
-      border: 2px dashed #93C5FD;
-      border-radius: 16px;
-      padding: 16px 12px;
-      margin-bottom: 20px;
-      user-select: all;
-    }}
-    .copy-btn {{
-      display: block;
-      width: 100%;
-      background: #EFF6FF;
-      color: #1565E0;
-      border: 1px solid #BFDBFE;
-      font-weight: 700;
-      font-size: 15px;
-      padding: 12px 16px;
-      border-radius: 12px;
-      margin-bottom: 12px;
-      cursor: pointer;
-    }}
     .btn {{
       display: block;
       width: 100%;
@@ -278,7 +264,7 @@ def render_google_code_page(
     <a class="btn" href="{safe_link}">Ilovaga qaytish</a>
   </div>
   <script>
-    window.location.replace("{safe_link}");
+    window.location.replace({js_link});
   </script>
 </body>
 </html>"""

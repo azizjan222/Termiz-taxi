@@ -332,3 +332,25 @@ async def test_driver_google_links_existing_telegram_driver_preserving_balance(d
     assert db.query(Driver).filter_by(id=shell_id).first() is None
 
 
+def test_render_google_code_page_preserves_ampersand_in_script_and_blocks_unsafe_schemes():
+    import pytest
+
+    deep_link = "sarixgo://telegram-login?google_token=tok_abc&code=123456"
+    html_body = gauth.render_google_code_page(
+        deep_link=deep_link,
+        email="user@example.com",
+        app_title="Sarix Go",
+    )
+    assert 'window.location.replace("sarixgo://telegram-login?google_token=tok_abc&code=123456");' in html_body
+    assert 'href="sarixgo://telegram-login?google_token=tok_abc&amp;code=123456"' in html_body
+    assert "window.location.replace(\"sarixgo://telegram-login?google_token=tok_abc&amp;code=123456\")" not in html_body
+
+    with pytest.raises(ValueError):
+        gauth.render_google_code_page(
+            deep_link="javascript:alert(1)",
+            email="user@example.com",
+            app_title="Sarix Go",
+        )
+
+
+

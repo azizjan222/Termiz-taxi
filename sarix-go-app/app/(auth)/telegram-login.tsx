@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   Linking,
+  AppState,
   TouchableOpacity,
   Animated,
   Easing,
@@ -90,7 +91,9 @@ function parseGoogleCallbackParams(url: string): { token: string; code: string }
     const queryIdx = url.indexOf('?');
     if (queryIdx === -1) return null;
     const hashIdx = url.indexOf('#', queryIdx);
-    const rawQuery = hashIdx === -1 ? url.slice(queryIdx + 1) : url.slice(queryIdx + 1, hashIdx);
+    const rawQuery = (
+      hashIdx === -1 ? url.slice(queryIdx + 1) : url.slice(queryIdx + 1, hashIdx)
+    ).replace(/&amp;/gi, '&');
     let googleToken = '';
     let code = '';
     for (const pair of rawQuery.split('&')) {
@@ -110,7 +113,11 @@ function parseGoogleCallbackParams(url: string): { token: string; code: string }
 
 export default function TelegramLoginScreen() {
   const { t, i18n } = useTranslation();
-  const params = useLocalSearchParams<{ google_token?: string | string[]; code?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    google_token?: string | string[];
+    code?: string | string[];
+    'amp;code'?: string | string[];
+  }>();
   const incomingUrl = ExpoLinking.useURL();
   const colors = useThemeStore((s) => s.colors);
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -120,7 +127,7 @@ export default function TelegramLoginScreen() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [authProvider, setAuthProvider] = useState<AuthProvider>('telegram');
-  // `waiting` means "external auth opened, waiting for the user to type the 6-digit code".
+  // `waiting` means "external auth opened, waiting for Telegram code or Google redirect".
   const [waiting, setWaiting] = useState(false);
   const [deepLink, setDeepLink] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -132,6 +139,7 @@ export default function TelegramLoginScreen() {
   // can only auto-complete sessions initiated locally (blocks login-CSRF deep links).
   const pendingGoogleTokenRef = useRef<string | null>(null);
   const verifyingRef = useRef(false);
+  const handledGoogleKeyRef = useRef<string | null>(null);
 
   // Entrance fade + slide animation.
   const [fade] = useState(() => new Animated.Value(0));
@@ -182,8 +190,10 @@ export default function TelegramLoginScreen() {
             ? await googleVerifyCode(sessionToken, c)
             : await telegramVerifyCode(sessionToken, c);
         if (handleVerifiedResult(res)) return;
+        handledGoogleKeyRef.current = null;
         setError(t('telegramLogin.expired'));
       } catch (e: any) {
+        handledGoogleKeyRef.current = null;
         const status = e?.response?.data?.status;
         if (status === 'bad_code') {
           setError(t('telegramLogin.badCode'));
@@ -219,6 +229,10 @@ export default function TelegramLoginScreen() {
 
   const handleGoogleDeepLink = useCallback(
     async (incomingToken: string, incomingCode: string) => {
+      const dedupeKey = `${incomingToken}:${incomingCode}`;
+      if (handledGoogleKeyRef.current === dedupeKey) {
+        return;
+      }
       const matchesMemory =
         Boolean(pendingGoogleTokenRef.current) &&
         incomingToken === pendingGoogleTokenRef.current;
@@ -228,6 +242,10 @@ export default function TelegramLoginScreen() {
       if (!matchesStorage) {
         return;
       }
+      if (handledGoogleKeyRef.current === dedupeKey) {
+        return;
+      }
+      handledGoogleKeyRef.current = dedupeKey;
       pendingGoogleTokenRef.current = incomingToken;
       setAuthProvider('google');
       setToken(incomingToken);
@@ -239,13 +257,14 @@ export default function TelegramLoginScreen() {
   );
 
   // Auto-complete Google login when the browser redirects back to sarixgo://telegram-login
+  const ampCodeParam = params['amp;code'];
   useEffect(() => {
     const incomingToken = firstParam(params.google_token).trim();
-    const incomingCode = firstParam(params.code).replace(/\D/g, '');
+    const incomingCode = firstParam(params.code ?? ampCodeParam).replace(/\D/g, '');
     if (incomingToken && incomingCode.length === CODE_LENGTH) {
       void handleGoogleDeepLink(incomingToken, incomingCode);
     }
-  }, [params.google_token, params.code, handleGoogleDeepLink]);
+  }, [params.google_token, params.code, ampCodeParam, handleGoogleDeepLink]);
 
   useEffect(() => {
     if (!incomingUrl) return;
@@ -274,6 +293,35 @@ export default function TelegramLoginScreen() {
     });
     return () => sub.remove();
   }, [handleGoogleDeepLink]);
+
+  // Safety net: if the user returns from the browser without a callback deep link
+  // (e.g. cancelled Google login or browser blocked redirect), stop spinning after 8s.
+  useEffect(() => {
+    if (!waiting || authProvider !== 'google' || verifying || Boolean(error)) return;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let lastState = AppState.currentState;
+    const armTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        if (!verifyingRef.current) {
+          setError(t('telegramLogin.timeout'));
+        }
+      }, 8000);
+    };
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (lastState !== 'active' && nextState === 'active') {
+        armTimer();
+      } else if (nextState !== 'active' && timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      lastState = nextState;
+    });
+    return () => {
+      sub.remove();
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [waiting, authProvider, verifying, error, t]);
 
   const startLogin = async () => {
     setError('');
@@ -304,6 +352,7 @@ export default function TelegramLoginScreen() {
   const startGoogleLogin = async () => {
     setError('');
     setCode('');
+    handledGoogleKeyRef.current = null;
     setGoogleLoading(true);
     try {
       const res = await googleStart();
@@ -379,13 +428,15 @@ export default function TelegramLoginScreen() {
             <Animated.View style={[styles.body, { opacity: fade, transform: [{ translateY: slide }] }]}>
               {waiting && authProvider === 'google' ? (
                 <View style={styles.waitingBox}>
-                  <ActivityIndicator size="large" color="#FFFFFF" />
+                  {!error ? <ActivityIndicator size="large" color="#FFFFFF" /> : null}
                   <Text style={styles.waitingText}>{t('telegramLogin.googleButton')}</Text>
                   {error ? <Text style={styles.errorText}>{error}</Text> : null}
-                  {deepLink && (
+                  {(deepLink || error) && (
                     <TouchableOpacity
                       onPress={() => {
-                        if (/^https?:\/\//i.test(deepLink)) {
+                        if (error || !deepLink) {
+                          void startGoogleLogin();
+                        } else if (/^https?:\/\//i.test(deepLink)) {
                           Linking.openURL(deepLink).catch(() => {
                             setError(t('errors.networkError'));
                           });
@@ -400,6 +451,7 @@ export default function TelegramLoginScreen() {
                       setWaiting(false);
                       setToken(null);
                       pendingGoogleTokenRef.current = null;
+                      handledGoogleKeyRef.current = null;
                       void clearPendingGoogleToken();
                       setCode('');
                       setError('');

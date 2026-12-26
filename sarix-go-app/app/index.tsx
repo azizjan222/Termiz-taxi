@@ -12,7 +12,11 @@ const ONBOARDING_KEY = '@sarixgo/onboarded';
 export default function Index() {
   const isAuth = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
-  const params = useLocalSearchParams<{ google_token?: string; code?: string }>();
+  const params = useLocalSearchParams<{
+    google_token?: string | string[];
+    code?: string | string[];
+    'amp;code'?: string | string[];
+  }>();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -27,8 +31,11 @@ export default function Index() {
     return <Redirect href="/(tabs)/home" />;
   }
 
-  const googleToken = typeof params.google_token === 'string' ? params.google_token.trim() : '';
-  const code = typeof params.code === 'string' ? params.code.replace(/\D/g, '') : '';
+  const rawToken = Array.isArray(params.google_token) ? params.google_token[0] : params.google_token;
+  const rawCodeParam = params.code ?? params['amp;code'];
+  const rawCode = Array.isArray(rawCodeParam) ? rawCodeParam[0] : rawCodeParam;
+  const googleToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+  const code = typeof rawCode === 'string' ? rawCode.replace(/\D/g, '') : '';
   if (googleToken && code.length === 6) {
     return (
       <Redirect

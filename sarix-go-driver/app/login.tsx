@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  View, Text, StyleSheet, Alert, Animated, Easing, ScrollView,
+  View, Text, StyleSheet, Alert, Animated, Easing, ScrollView, AppState,
   KeyboardAvoidingView, Platform, Linking, TouchableOpacity, TextInput, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -81,7 +81,9 @@ function parseGoogleCallbackParams(url: string): { token: string; code: string }
     const queryIdx = url.indexOf('?');
     if (queryIdx === -1) return null;
     const hashIdx = url.indexOf('#', queryIdx);
-    const rawQuery = hashIdx === -1 ? url.slice(queryIdx + 1) : url.slice(queryIdx + 1, hashIdx);
+    const rawQuery = (
+      hashIdx === -1 ? url.slice(queryIdx + 1) : url.slice(queryIdx + 1, hashIdx)
+    ).replace(/&amp;/gi, '&');
     let googleToken = '';
     let code = '';
     for (const pair of rawQuery.split('&')) {
@@ -101,7 +103,11 @@ function parseGoogleCallbackParams(url: string): { token: string; code: string }
 
 export default function LoginScreen() {
   const { t } = useTranslation();
-  const params = useLocalSearchParams<{ google_token?: string | string[]; code?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    google_token?: string | string[];
+    code?: string | string[];
+    'amp;code'?: string | string[];
+  }>();
   const incomingUrl = ExpoLinking.useURL();
   const colors = useThemeStore((s) => s.colors);
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -111,7 +117,7 @@ export default function LoginScreen() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [authProvider, setAuthProvider] = useState<AuthProvider>('telegram');
   const [error, setError] = useState('');
-  // `tgWaiting` means "external auth opened, waiting for the driver to type the 6-digit code".
+  // `tgWaiting` means "external auth opened, waiting for Telegram code or Google redirect".
   const [tgWaiting, setTgWaiting] = useState(false);
   const [tgToken, setTgToken] = useState<string | null>(null);
   const [tgDeepLink, setTgDeepLink] = useState<string | null>(null);
@@ -121,6 +127,7 @@ export default function LoginScreen() {
   // Track the locally-started Google auth session token to prevent login-CSRF via crafted deep links.
   const pendingGoogleTokenRef = useRef<string | null>(null);
   const verifyingRef = useRef(false);
+  const handledGoogleKeyRef = useRef<string | null>(null);
 
   const currentLang =
     SUPPORTED_LANGUAGES.find((l) => l.code === i18n.language) || SUPPORTED_LANGUAGES[0];
@@ -190,8 +197,10 @@ export default function LoginScreen() {
             ? await googleVerifyCode(sessionToken, c)
             : await telegramVerifyCode(sessionToken, c);
         if (handleVerifiedResult(r)) return;
+        handledGoogleKeyRef.current = null;
         setError(t('auth.errExpired'));
       } catch (e: any) {
+        handledGoogleKeyRef.current = null;
         const status = e?.response?.data?.status;
         if (status === 'bad_code') {
           setError(t('auth.errBadCode'));
@@ -229,6 +238,10 @@ export default function LoginScreen() {
 
   const handleGoogleDeepLink = useCallback(
     async (incomingToken: string, incomingCode: string) => {
+      const dedupeKey = `${incomingToken}:${incomingCode}`;
+      if (handledGoogleKeyRef.current === dedupeKey) {
+        return;
+      }
       const matchesMemory =
         Boolean(pendingGoogleTokenRef.current) &&
         incomingToken === pendingGoogleTokenRef.current;
@@ -238,6 +251,10 @@ export default function LoginScreen() {
       if (!matchesStorage) {
         return;
       }
+      if (handledGoogleKeyRef.current === dedupeKey) {
+        return;
+      }
+      handledGoogleKeyRef.current = dedupeKey;
       pendingGoogleTokenRef.current = incomingToken;
       setAuthProvider('google');
       setTgToken(incomingToken);
@@ -249,13 +266,14 @@ export default function LoginScreen() {
   );
 
   // Auto-complete Google login when the browser redirects back to sarixgodriver://login
+  const ampCodeParam = params['amp;code'];
   useEffect(() => {
     const incomingToken = firstParam(params.google_token).trim();
-    const incomingCode = firstParam(params.code).replace(/\D/g, '');
+    const incomingCode = firstParam(params.code ?? ampCodeParam).replace(/\D/g, '');
     if (incomingToken && incomingCode.length === CODE_LENGTH) {
       void handleGoogleDeepLink(incomingToken, incomingCode);
     }
-  }, [params.google_token, params.code, handleGoogleDeepLink]);
+  }, [params.google_token, params.code, ampCodeParam, handleGoogleDeepLink]);
 
   useEffect(() => {
     if (!incomingUrl) return;
@@ -284,6 +302,35 @@ export default function LoginScreen() {
     });
     return () => sub.remove();
   }, [handleGoogleDeepLink]);
+
+  // Safety net: if the driver returns from the browser without a callback deep link,
+  // stop spinning after 8s and surface a retry prompt instead of spinning indefinitely.
+  useEffect(() => {
+    if (!tgWaiting || authProvider !== 'google' || verifying || Boolean(error)) return;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let lastState = AppState.currentState;
+    const armTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        if (!verifyingRef.current) {
+          setError(t('auth.errRetry'));
+        }
+      }, 8000);
+    };
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (lastState !== 'active' && nextState === 'active') {
+        armTimer();
+      } else if (nextState !== 'active' && timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      lastState = nextState;
+    });
+    return () => {
+      sub.remove();
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [tgWaiting, authProvider, verifying, error, t]);
 
   const startTelegram = async () => {
     setError('');
@@ -314,6 +361,7 @@ export default function LoginScreen() {
   const startGoogle = async () => {
     setError('');
     setCode('');
+    handledGoogleKeyRef.current = null;
     setGoogleLoading(true);
     try {
       const res = await googleStart();
@@ -389,13 +437,15 @@ export default function LoginScreen() {
             <Animated.View style={[styles.body, { opacity: fade, transform: [{ translateY: slide }] }]}>
               {tgWaiting && authProvider === 'google' ? (
                 <View style={styles.waitingBox}>
-                  <ActivityIndicator size="large" color="#FFFFFF" />
+                  {!error ? <ActivityIndicator size="large" color="#FFFFFF" /> : null}
                   <Text style={styles.waitingText}>{t('auth.googleLogin')}</Text>
                   {error ? <Text style={styles.errorText}>{error}</Text> : null}
-                  {tgDeepLink && (
+                  {(tgDeepLink || error) && (
                     <TouchableOpacity
                       onPress={() => {
-                        if (/^https?:\/\//i.test(tgDeepLink)) {
+                        if (error || !tgDeepLink) {
+                          void startGoogle();
+                        } else if (/^https?:\/\//i.test(tgDeepLink)) {
                           Linking.openURL(tgDeepLink).catch(() => {});
                         }
                       }}
@@ -409,6 +459,7 @@ export default function LoginScreen() {
                       setTgToken(null);
                       setTgDeepLink(null);
                       pendingGoogleTokenRef.current = null;
+                      handledGoogleKeyRef.current = null;
                       void clearPendingGoogleToken();
                       setCode('');
                       setError('');
