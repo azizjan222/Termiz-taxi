@@ -866,6 +866,7 @@ function showDriver(id){
       ${(d.is_verified||d.documents_submitted)?`<button class="btn btn-danger" onclick="rejectDriver(${d.id},true)">❌ Rad etish</button>`:''}
       <button class="btn btn-outline-secondary" onclick="bootstrap.Modal.getInstance(document.getElementById('driver-detail-modal')).hide();editDriver(${d.id})">✏️ Tahrirlash</button>
       <button class="btn btn-outline-success" onclick="topUpDriver(${d.id})">💰 Balans +</button>
+      <button class="btn btn-outline-primary" onclick="grantDriverBonusDays(${d.id})">🎁 Bonus kun +</button>
       <a class="btn btn-outline-dark" href="/admin/api/drivers/${id}/pdf" target="_blank" rel="noopener">📄 PDF yuklab olish</a>
     </div>`;
 
@@ -896,7 +897,7 @@ function showDriver(id){
     ${row('Zakaslar',d.total_orders)}${row('Tasdiqlangan',d.is_verified?'Ha':'Yo\\'q')}${row('Hujjatlar yuborilgan',d.documents_submitted?'Ha':'Yo\\'q')}
     ${row('Online holati',d.is_online?(d.ws_connected?'🟢 Onlayn (⚡ Ilova jonli aloqada)':'🟢 Onlayn yoqilgan'):'⚪ Oflayn (yoqilmagan)')}
     ${row('Onlayn bo\\'lgan vaqti',fmtDt(d.online_since))}${row('Bloklangan',d.is_blocked?'Ha':'Yo\\'q')}
-    ${row('Obuna tugashi (30 kun bonus)',fmtDt(d.subscription_until))}${row('Ro\\'yxatdan o\\'tgan',fmtDt(d.created_at))}
+    ${row('Obuna tugashi (bepul bonus)',fmtDt(d.subscription_until))}${row('Ro\\'yxatdan o\\'tgan',fmtDt(d.created_at))}
     ${row('Oxirgi faollik',fmtDt(d.last_active))}
     </table>
     <h6 class="mt-3">💳 Oxirgi to'lovlari va cheklar arxivi</h6>
@@ -965,6 +966,18 @@ function topUpDriver(id){
   const idempotency_key=(globalThis.crypto&&globalThis.crypto.randomUUID)?globalThis.crypto.randomUUID():`admin-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   _topUpInFlight[id]=true;
   fetch('/admin/api/drivers/'+id+'/balance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount,idempotency_key})}).then(r=>r.json()).then(d=>{alert(d.detail||d.error||'Bajarildi');loadDrivers();}).catch(()=>alert('Xato')).finally(()=>{delete _topUpInFlight[id];});
+}
+function grantDriverBonusDays(id){
+  const raw=prompt("Haydovchiga necha kun bepul (komissiyasiz) bonus qo'shilsin? (1-365)","30");
+  if(raw===null)return;
+  const cleaned=String(raw).trim();
+  if(!/^\\d+$/.test(cleaned)){alert("Faqat butun son kiriting, masalan: 30");return;}
+  const days=parseInt(cleaned,10);
+  if(days<1||days>365){alert("Kunlar soni 1 dan 365 gacha bo'lishi kerak");return;}
+  if(!confirm("Haydovchiga +"+days+" kun bepul bonus qo'shilsinmi?"))return;
+  fetch('/admin/api/drivers/'+id+'/bonus-days',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days,notify:true})})
+    .then(r=>r.json()).then(d=>{alert(d.detail||d.error||'Bajarildi');loadDrivers();viewDriver(id);})
+    .catch(()=>alert('Xatolik'));
 }
 function pushDriver(id){
   const msg=prompt('Xabar matni:');
@@ -1506,6 +1519,27 @@ o'qiydi. Bo'sh qoldirmang.</p>
 <input type="number" class="form-control" id="set-trial-limit">
 <div class="form-text">Hozirgacha berilgan: <b id="set-trial-used">-</b> ta</div>
 </div>
+<hr class="my-3">
+<h6 class="mb-2">✨ Oldingi haydovchilarga bonus kun qo'shish</h6>
+<div class="form-text mb-2">Avval ro'yxatdan o'tgan haydovchilarga ham qo'shimcha komissiyasiz kun beradi (obunasi tugaganlarga bugundan boshlab, faol bo'lganlarga mavjud muddat ustiga qo'shiladi).</div>
+<div class="mb-2">
+<label class="form-label">Qo'shiladigan kunlar soni</label>
+<input type="number" class="form-control" id="grant-bonus-days" value="30" min="1" max="365">
+</div>
+<div class="mb-2">
+<label class="form-label">Kimlarga berilsin</label>
+<select class="form-select" id="grant-bonus-scope">
+<option value="all_active">Barcha faol (bloklanmagan) haydovchilarga</option>
+<option value="verified">Faqat tasdiqlangan haydovchilarga</option>
+<option value="expired_only">Faqat obunasi tugagan / obunasiz haydovchilarga</option>
+</select>
+</div>
+<div class="form-check mb-3">
+<input class="form-check-input" type="checkbox" id="grant-bonus-notify" checked>
+<label class="form-check-label" for="grant-bonus-notify">Haydovchilarga Telegram va ilova orqali xabar yuborish</label>
+</div>
+<button type="button" class="btn btn-success" id="btn-grant-bonus" onclick="grantBulkBonusDays()">🎁 Oldingi haydovchilarga bonus kun qo'shish</button>
+<div id="grant-bonus-result" class="mt-2"></div>
 </div></div>
 
 <div class="card mb-3 border-primary"><div class="card-body">
@@ -1692,6 +1726,27 @@ fetch('/admin/api/settings',{method:'PUT',headers:{'Content-Type':'application/j
 out.innerHTML='<div class="alert alert-'+(d.error?'danger':'success')+'">'+esc(d.detail||d.error||'Saqlandi')+'</div>';
 if(!d.error)loadSettings();
 }).catch(()=>{out.innerHTML='<div class="alert alert-danger">Saqlashda xatolik</div>';});
+}
+function grantBulkBonusDays(){
+const out=document.getElementById('grant-bonus-result');
+const btn=document.getElementById('btn-grant-bonus');
+const raw=String(document.getElementById('grant-bonus-days').value||'').trim();
+if(!/^\\d+$/.test(raw)){out.innerHTML='<div class="alert alert-danger">Kunlar soni butun son bo\\'lishi kerak</div>';return;}
+const days=parseInt(raw,10);
+if(days<1||days>365){out.innerHTML='<div class="alert alert-danger">Kunlar soni 1 dan 365 gacha bo\\'lishi kerak</div>';return;}
+const scopeEl=document.getElementById('grant-bonus-scope');
+const scope=scopeEl.value;
+const scopeText=scopeEl.options[scopeEl.selectedIndex].text;
+const notify=document.getElementById('grant-bonus-notify').checked;
+if(!confirm(scopeText+' +'+days+' kun bepul bonus qo\\'shilsinmi?'))return;
+btn.disabled=true;
+out.innerHTML='<div class="text-muted small">Bajarilmoqda...</div>';
+fetch('/admin/api/drivers/grant-bonus-days',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days,scope,notify})})
+.then(r=>r.json()).then(d=>{
+out.innerHTML='<div class="alert alert-'+(d.error?'danger':'success')+'">'+esc(d.detail||d.error||'Bajarildi')+'</div>';
+}).catch(()=>{
+out.innerHTML='<div class="alert alert-danger">Xatolik yuz berdi</div>';
+}).finally(()=>{btn.disabled=false;});
 }
 loadSettings();
 </script>"""

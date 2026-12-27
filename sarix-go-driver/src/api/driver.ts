@@ -366,6 +366,8 @@ export interface UpdateDriverInfoResponse {
   link_verification_required?: boolean;
   phone?: string;
   delivery?: string;
+  bot_username?: string | null;
+  retry_after?: number;
   message?: string;
   dev_code?: string;
 }
@@ -815,6 +817,8 @@ export interface DriverGoogleLinkRequestResponse {
   link_verification_required?: boolean;
   phone?: string;
   delivery?: string;
+  bot_username?: string | null;
+  retry_after?: number;
   message?: string;
   dev_code?: string;
 }

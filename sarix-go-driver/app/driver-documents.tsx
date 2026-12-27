@@ -128,8 +128,20 @@ export default function DriverDocumentsScreen() {
   const [checkingPhoneLink, setCheckingPhoneLink] = useState(false);
   const [linkPhone, setLinkPhone] = useState<string | null>(null);
   const [linkMessage, setLinkMessage] = useState('');
+  const [linkDelivery, setLinkDelivery] = useState<string>('telegram');
+  const [linkBotUsername, setLinkBotUsername] = useState<string>('termizsariosiyotaxi_bot');
   const [linkCode, setLinkCode] = useState('');
   const [linkConfirming, setLinkConfirming] = useState(false);
+  const [resendingLink, setResendingLink] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResendSeconds((s) => (s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendSeconds]);
 
   const [carModel, setCarModel] = useState(driver?.car_model || '');
   const [carColor, setCarColor] = useState(driver?.car_color || '');
@@ -326,6 +338,11 @@ export default function DriverDocumentsScreen() {
     }
   };
 
+  const openTelegramBot = () => {
+    const uname = (linkBotUsername || 'termizsariosiyotaxi_bot').replace(/^@/, '');
+    Linking.openURL(`https://t.me/${uname}`).catch(() => {});
+  };
+
   const saveNewNumber = async () => {
     if (!isValidPhone(newPhone) || checkingPhoneLink) return;
     const normalized = '+998' + localDigits(newPhone);
@@ -335,12 +352,17 @@ export default function DriverDocumentsScreen() {
         const res = await googleRequestLink(normalized);
         if (res.link_verification_required && res.phone) {
           setLinkPhone(res.phone);
+          setLinkDelivery(res.delivery || 'telegram');
+          setLinkBotUsername(res.bot_username || 'termizsariosiyotaxi_bot');
           setLinkMessage(res.message || '');
           setLinkCode('');
+          setResendSeconds(res.retry_after || 60);
           return;
         }
       } catch (e: any) {
         const serverMsg = e?.response?.data?.error;
+        const retryAfter = Number(e?.response?.data?.retry_after || 0);
+        if (retryAfter > 0) setResendSeconds(retryAfter);
         Alert.alert(t('common.error'), serverMsg || describeApiError(e, t));
         return;
       } finally {
@@ -349,6 +371,35 @@ export default function DriverDocumentsScreen() {
     }
     setDisplayNumber(normalized);
     setPhoneEditing(false);
+  };
+
+  const handleResendDriverLink = async () => {
+    if (!linkPhone || resendingLink || resendSeconds > 0) return;
+    setResendingLink(true);
+    try {
+      const res = await googleRequestLink(linkPhone);
+      if (res.link_verification_required && res.phone) {
+        setLinkPhone(res.phone);
+        setLinkDelivery(res.delivery || linkDelivery);
+        if (res.bot_username) setLinkBotUsername(res.bot_username);
+        if (res.message) setLinkMessage(res.message);
+        setLinkCode('');
+        setResendSeconds(res.retry_after || 60);
+        Alert.alert(
+          'Kod qayta yuborildi',
+          res.delivery === 'telegram'
+            ? `Yangi tasdiqlash kodi Telegram bot (@${res.bot_username || linkBotUsername}) orqali yuborildi.`
+            : 'Yangi tasdiqlash kodi yuborildi.'
+        );
+      }
+    } catch (e: any) {
+      const serverMsg = e?.response?.data?.error;
+      const retryAfter = Number(e?.response?.data?.retry_after || 0);
+      if (retryAfter > 0) setResendSeconds(retryAfter);
+      Alert.alert(t('common.error'), serverMsg || describeApiError(e, t));
+    } finally {
+      if (aliveRef.current) setResendingLink(false);
+    }
   };
 
   const handleConfirmDriverLink = async () => {
@@ -360,6 +411,7 @@ export default function DriverDocumentsScreen() {
         setDriver(res.driver);
         setLinkPhone(null);
         setLinkCode('');
+        setResendSeconds(0);
         if (res.status === 'verified' || res.driver.documents_submitted) {
           router.replace('/(main)/orders');
         } else {
@@ -378,6 +430,7 @@ export default function DriverDocumentsScreen() {
     setNewPhone(displayNumber && displayNumber.startsWith('+998') ? formatPhone(displayNumber) : '+998 ');
     setLinkPhone(null);
     setLinkCode('');
+    setResendSeconds(0);
     setPhoneEditing(true);
   };
 
@@ -440,8 +493,11 @@ export default function DriverDocumentsScreen() {
         });
         if (updateRes?.link_verification_required && updateRes.phone) {
           setLinkPhone(updateRes.phone);
+          setLinkDelivery(updateRes.delivery || 'telegram');
+          setLinkBotUsername(updateRes.bot_username || 'termizsariosiyotaxi_bot');
           setLinkMessage(updateRes.message || '');
           setLinkCode('');
+          setResendSeconds(updateRes.retry_after || 60);
           setPhoneEditing(true);
           return;
         }
@@ -788,8 +844,38 @@ export default function DriverDocumentsScreen() {
                   style={{ marginTop: spacing.sm, opacity: isValidPhone(newPhone) ? 1 : 0.5 }}
                 />
                 {linkPhone ? (
-                  <View style={{ marginTop: spacing.md }}>
+                  <View
+                    style={{
+                      marginTop: spacing.md,
+                      padding: spacing.md,
+                      borderRadius: radius.md,
+                      borderWidth: 1.5,
+                      borderColor: colors.primary,
+                      backgroundColor: colors.surface,
+                    }}
+                  >
+                    <Text style={{ ...typography.h3, color: colors.primary, marginBottom: spacing.xs }}>
+                      Eski hisobni tasdiqlash
+                    </Text>
                     <Text style={styles.sectionHint}>{linkMessage}</Text>
+                    {linkDelivery === 'telegram' ? (
+                      <TouchableOpacity
+                        onPress={openTelegramBot}
+                        activeOpacity={0.8}
+                        style={{
+                          marginBottom: spacing.sm,
+                          paddingVertical: spacing.sm,
+                          paddingHorizontal: spacing.md,
+                          borderRadius: radius.md,
+                          backgroundColor: colors.primary100 || '#E0F2FE',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ ...typography.caption, color: colors.primary, fontWeight: '700' }}>
+                          ✈️ Telegram botni ochish (@{linkBotUsername})
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                     <TextInput
                       style={styles.input}
                       value={linkCode}
@@ -807,6 +893,37 @@ export default function DriverDocumentsScreen() {
                       variant="primary"
                       style={{ marginTop: spacing.sm }}
                     />
+                    <TouchableOpacity
+                      onPress={handleResendDriverLink}
+                      disabled={resendingLink || resendSeconds > 0}
+                      activeOpacity={0.7}
+                      style={{ alignSelf: 'center', paddingVertical: spacing.sm, marginTop: spacing.xs }}
+                    >
+                      <Text
+                        style={{
+                          ...typography.caption,
+                          color: resendingLink || resendSeconds > 0 ? colors.textMuted : colors.primary,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {resendingLink
+                          ? 'Yuborilmoqda...'
+                          : resendSeconds > 0
+                            ? `Kodni qayta so'rash (${resendSeconds}s)`
+                            : "Kodni qayta so'rash"}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setLinkPhone(null);
+                        setLinkCode('');
+                        setResendSeconds(0);
+                      }}
+                      activeOpacity={0.7}
+                      style={{ alignSelf: 'center', paddingVertical: spacing.xs }}
+                    >
+                      <Text style={styles.phoneCancelText}>{t('common.cancel')}</Text>
+                    </TouchableOpacity>
                   </View>
                 ) : null}
                 {hasInitialValidPhone && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   Platform,
   Alert,
   BackHandler,
+  Linking,
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
@@ -72,11 +73,24 @@ export default function NameScreen() {
   const [newPhone, setNewPhone] = useState('+998 ');
   // Set only when the user typed a new working number they want shown on orders.
   const [contactToSave, setContactToSave] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
   // Existing-account linking state (when a Google user enters a phone already registered via Telegram).
   const [linkPhone, setLinkPhone] = useState<string | null>(null);
   const [linkMessage, setLinkMessage] = useState('');
+  const [linkDelivery, setLinkDelivery] = useState<string>('telegram');
+  const [linkBotUsername, setLinkBotUsername] = useState<string>('termizsariosiyotaxi_bot');
   const [linkCode, setLinkCode] = useState('');
   const [linkLoading, setLinkLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResendSeconds((s) => (s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendSeconds]);
 
   // Ism (majburiy) + Telefon (majburiy). Familiya is optional.
   const canContinue =
@@ -91,6 +105,9 @@ export default function NameScreen() {
 
   const startEditing = () => {
     setNewPhone(displayNumber && displayNumber.startsWith('+998') ? formatPhone(displayNumber) : '+998 ');
+    setLinkPhone(null);
+    setLinkCode('');
+    setResendSeconds(0);
     setMode('editing');
   };
 
@@ -100,6 +117,11 @@ export default function NameScreen() {
     setContactToSave(normalized);
     setDisplayNumber(formatPhone(newPhone));
     setMode('confirmed');
+  };
+
+  const openTelegramBot = () => {
+    const uname = (linkBotUsername || 'termizsariosiyotaxi_bot').replace(/^@/, '');
+    Linking.openURL(`https://t.me/${uname}`).catch(() => {});
   };
 
   const handleSubmit = async () => {
@@ -114,8 +136,12 @@ export default function NameScreen() {
       const res = await updateProfile(payload);
       if (res.link_verification_required && res.phone) {
         setLinkPhone(res.phone);
+        setLinkDelivery(res.delivery || 'telegram');
+        setLinkBotUsername(res.bot_username || 'termizsariosiyotaxi_bot');
         setLinkMessage(res.message || '');
         setLinkCode('');
+        setResendSeconds(res.retry_after || 60);
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
         return;
       }
       if (res.user) {
@@ -124,9 +150,44 @@ export default function NameScreen() {
       }
     } catch (e: any) {
       const serverMsg = e?.response?.data?.error;
+      const retryAfter = Number(e?.response?.data?.retry_after || 0);
+      if (retryAfter > 0) setResendSeconds(retryAfter);
       Alert.alert(t('common.error'), serverMsg || t('errors.networkError'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendLinkCode = async () => {
+    if (!linkPhone || resending || resendSeconds > 0) return;
+    setResending(true);
+    try {
+      const res = await updateProfile({
+        first_name: name.trim(),
+        last_name: lastName.trim() || null,
+        contact_phone: linkPhone,
+      });
+      if (res.link_verification_required && res.phone) {
+        setLinkPhone(res.phone);
+        setLinkDelivery(res.delivery || linkDelivery);
+        if (res.bot_username) setLinkBotUsername(res.bot_username);
+        if (res.message) setLinkMessage(res.message);
+        setLinkCode('');
+        setResendSeconds(res.retry_after || 60);
+        Alert.alert(
+          'Kod qayta yuborildi',
+          res.delivery === 'telegram'
+            ? `Yangi tasdiqlash kodi Telegram bot (@${res.bot_username || linkBotUsername}) orqali yuborildi.`
+            : 'Yangi tasdiqlash kodi yuborildi.'
+        );
+      }
+    } catch (e: any) {
+      const serverMsg = e?.response?.data?.error;
+      const retryAfter = Number(e?.response?.data?.retry_after || 0);
+      if (retryAfter > 0) setResendSeconds(retryAfter);
+      Alert.alert(t('common.error'), serverMsg || t('errors.networkError'));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -154,6 +215,7 @@ export default function NameScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -248,8 +310,19 @@ export default function NameScreen() {
           </View>
           {linkPhone ? (
             <View style={styles.linkCard}>
-              <Text style={styles.linkTitle}>{t('auth.contactTitle')}</Text>
+              <Text style={styles.linkTitle}>Eski hisobni tasdiqlash</Text>
               <Text style={styles.linkBody}>{linkMessage}</Text>
+              {linkDelivery === 'telegram' ? (
+                <TouchableOpacity
+                  style={styles.telegramHintBtn}
+                  onPress={openTelegramBot}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.telegramHintText}>
+                    ✈️ Telegram botni ochish (@{linkBotUsername})
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
               <Input
                 label={t('telegramLogin.codeTitle')}
                 value={linkCode}
@@ -268,10 +341,30 @@ export default function NameScreen() {
                 variant="primary"
               />
               <TouchableOpacity
+                style={styles.resendBtn}
+                onPress={handleResendLinkCode}
+                disabled={resending || resendSeconds > 0}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.resendText,
+                    (resending || resendSeconds > 0) && styles.resendTextDisabled,
+                  ]}
+                >
+                  {resending
+                    ? 'Yuborilmoqda...'
+                    : resendSeconds > 0
+                      ? `Kodni qayta so'rash (${resendSeconds}s)`
+                      : "Kodni qayta so'rash"}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
                 style={styles.cancelBtn}
                 onPress={() => {
                   setLinkPhone(null);
                   setLinkCode('');
+                  setResendSeconds(0);
                 }}
                 activeOpacity={0.7}
               >
@@ -281,15 +374,17 @@ export default function NameScreen() {
           ) : null}
         </ScrollView>
 
-        <View style={styles.footer}>
-          <Button
-            title={t('common.confirm')}
-            onPress={handleSubmit}
-            loading={loading}
-            disabled={!canContinue}
-            variant="primary"
-          />
-        </View>
+        {!linkPhone ? (
+          <View style={styles.footer}>
+            <Button
+              title={t('common.confirm')}
+              onPress={handleSubmit}
+              loading={loading}
+              disabled={!canContinue}
+              variant="primary"
+            />
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -367,7 +462,19 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   linkTitle: { ...typography.h3, color: colors.primary },
   linkBody: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.xs, lineHeight: 19 },
-  cancelBtn: { alignSelf: 'center', paddingVertical: spacing.md, marginTop: spacing.xs },
+  telegramHintBtn: {
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+  },
+  telegramHintText: { ...typography.caption, color: colors.primary, fontWeight: '700' },
+  resendBtn: { alignSelf: 'center', paddingVertical: spacing.sm, marginTop: spacing.sm },
+  resendText: { ...typography.caption, color: colors.primary, fontWeight: '700' },
+  resendTextDisabled: { color: colors.textSecondary, opacity: 0.7 },
+  cancelBtn: { alignSelf: 'center', paddingVertical: spacing.sm, marginTop: spacing.xs },
   cancelText: { ...typography.caption, color: colors.textSecondary, fontWeight: '600' },
   footer: { paddingBottom: spacing.lg, paddingTop: spacing.sm },
 });

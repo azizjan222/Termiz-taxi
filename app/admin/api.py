@@ -3197,6 +3197,203 @@ async def api_push_receipts(request: web.Request) -> web.Response:
         session.close()
 
 
+@require_admin_api
+async def api_grant_drivers_bonus_days(request: web.Request) -> web.Response:
+    """POST /admin/api/drivers/grant-bonus-days
+
+    Body: {"days": 30, "scope": "all_active" | "verified" | "expired_only", "notify": true}
+    Extends `subscription_until` for existing drivers: drivers whose trial already expired
+    (or was never set) receive `now + days`; drivers still on an active trial get `+days`
+    appended to their existing expiry.
+    """
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+
+    try:
+        days = int(data.get("days"))
+    except (TypeError, ValueError):
+        return web.json_response({"error": "Kunlar soni butun son bo'lishi kerak"}, status=400)
+    if days < 1 or days > 365:
+        return web.json_response(
+            {"error": "Kunlar soni 1 dan 365 gacha bo'lishi kerak"}, status=400
+        )
+
+    scope = str(data.get("scope") or "all_active").strip()
+    if scope not in ("all_active", "verified", "expired_only"):
+        return web.json_response({"error": "Noto'g'ri tanlov (scope)"}, status=400)
+    notify = bool(data.get("notify", True))
+
+    now = datetime.utcnow()
+    session = get_session()
+    try:
+        q = session.query(Driver).filter(
+            Driver.is_blocked == False,  # noqa: E712
+            ~Driver.phone.like("google:%"),
+        )
+        if scope == "verified":
+            q = q.filter(Driver.is_verified == True)  # noqa: E712
+        elif scope == "expired_only":
+            q = q.filter(
+                or_(Driver.subscription_until.is_(None), Driver.subscription_until <= now)
+            )
+
+        drivers = q.all()
+        tg_ids: list[int] = []
+        for drv in drivers:
+            base = (
+                drv.subscription_until
+                if drv.subscription_until and drv.subscription_until > now
+                else now
+            )
+            drv.subscription_until = base + timedelta(days=days)
+            if drv.telegram_id and drv.telegram_id > 0:
+                tg_ids.append(drv.telegram_id)
+
+        updated_count = len(drivers)
+        msg_body = (
+            f"🎁 Tabriklaymiz! Sizga Sarix Go tomonidan +{days} kunlik bepul (komissiyasiz) "
+            f"bonus muddati qo'shildi. Endi buyurtmalarni komissiyasiz qabul qilishingiz mumkin!"
+        )
+        if notify and updated_count > 0:
+            from app.models import Announcement
+
+            admin_name = str(request.get("admin_username") or "admin")
+            session.add(
+                Announcement(
+                    audience="drivers",
+                    title=f"🎁 +{days} kun bepul bonus!",
+                    body=msg_body,
+                    created_by=admin_name,
+                )
+            )
+
+        add_admin_audit(
+            session,
+            request,
+            "drivers.grant_bonus_days",
+            target_type="drivers",
+            target_id=scope,
+            details=f"days={days}, scope={scope}, updated={updated_count}, notify={notify}",
+        )
+        session.commit()
+
+        bot = request.app.get("bot")
+        if notify and bot and tg_ids:
+            async def _send_tg_batch(ids: list[int], text: str):
+                for tid in ids:
+                    try:
+                        await bot.send_message(tid, text)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.05)
+
+            asyncio.create_task(_send_tg_batch(tg_ids, msg_body))
+
+        return web.json_response(
+            {
+                "ok": True,
+                "updated_count": updated_count,
+                "days": days,
+                "scope": scope,
+                "detail": f"{updated_count} ta haydovchiga +{days} kun bepul bonus qo'shildi",
+            }
+        )
+    except Exception:
+        session.rollback()
+        return _server_error("drivers.grant_bonus_days")
+    finally:
+        session.close()
+
+
+@require_admin_api
+async def api_grant_single_driver_bonus_days(request: web.Request) -> web.Response:
+    """POST /admin/api/drivers/{id}/bonus-days - add bonus trial days to one driver."""
+    driver_id = int(request.match_info["id"])
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+
+    try:
+        days = int(data.get("days"))
+    except (TypeError, ValueError):
+        return web.json_response({"error": "Kunlar soni butun son bo'lishi kerak"}, status=400)
+    if days < 1 or days > 365:
+        return web.json_response(
+            {"error": "Kunlar soni 1 dan 365 gacha bo'lishi kerak"}, status=400
+        )
+    notify = bool(data.get("notify", True))
+
+    now = datetime.utcnow()
+    session = get_session()
+    try:
+        drv = session.query(Driver).filter_by(id=driver_id).first()
+        if not drv:
+            return web.json_response({"error": "Haydovchi topilmadi"}, status=404)
+
+        base = (
+            drv.subscription_until
+            if drv.subscription_until and drv.subscription_until > now
+            else now
+        )
+        drv.subscription_until = base + timedelta(days=days)
+        new_until = drv.subscription_until
+        drv_tg_id = drv.telegram_id
+        drv_db_id = drv.id
+
+        add_admin_audit(
+            session,
+            request,
+            "driver.grant_bonus_days",
+            target_type="driver",
+            target_id=drv.id,
+            details=f"days={days}, new_until={_iso(new_until)}",
+        )
+        session.commit()
+
+        if notify:
+            body = (
+                f"🎁 Tabriklaymiz! Hisobingizga +{days} kunlik bepul (komissiyasiz) bonus "
+                f"muddati qo'shildi."
+            )
+            try:
+                await send_push(
+                    session,
+                    recipient_type="driver",
+                    recipient_id=drv_db_id,
+                    title=f"🎁 +{days} kun bepul bonus!",
+                    body=body,
+                )
+            except Exception:
+                pass
+            bot = request.app.get("bot")
+            if bot and drv_tg_id and drv_tg_id > 0:
+                try:
+                    await bot.send_message(drv_tg_id, body)
+                except Exception:
+                    pass
+
+        return web.json_response(
+            {
+                "ok": True,
+                "days": days,
+                "subscription_until": _iso(new_until),
+                "detail": f"Haydovchiga +{days} kun bepul bonus qo'shildi",
+            }
+        )
+    except Exception:
+        session.rollback()
+        return _server_error("driver.grant_bonus_days")
+    finally:
+        session.close()
+
+
 def setup_api_routes(app: web.Application):
     app.router.add_get("/admin/api/stats", api_stats)
     app.router.add_get("/admin/api/push-log", api_push_log)
@@ -3204,6 +3401,7 @@ def setup_api_routes(app: web.Application):
     app.router.add_get("/admin/api/statistics", api_statistics)
     app.router.add_get("/admin/api/drivers", api_drivers)
     app.router.add_post("/admin/api/drivers", api_create_driver)
+    app.router.add_post("/admin/api/drivers/grant-bonus-days", api_grant_drivers_bonus_days)
     app.router.add_get(r"/admin/api/drivers/{id:\d+}", api_driver_detail)
     app.router.add_get(r"/admin/api/drivers/{id:\d+}/photo/{kind}", api_driver_photo)
     app.router.add_get("/admin/api/top-drivers", api_top_drivers)
@@ -3214,6 +3412,7 @@ def setup_api_routes(app: web.Application):
     app.router.add_post(r"/admin/api/drivers/{id:\d+}/reject", api_reject_driver)
     app.router.add_post(r"/admin/api/drivers/{id:\d+}/block", api_block_driver)
     app.router.add_post(r"/admin/api/drivers/{id:\d+}/unblock", api_unblock_driver)
+    app.router.add_post(r"/admin/api/drivers/{id:\d+}/bonus-days", api_grant_single_driver_bonus_days)
     app.router.add_post(r"/admin/api/passengers/{id:\d+}/block", api_block_passenger)
     app.router.add_post(r"/admin/api/passengers/{id:\d+}/unblock", api_unblock_passenger)
     app.router.add_get("/admin/api/audit", api_audit)

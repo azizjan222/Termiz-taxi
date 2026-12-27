@@ -953,19 +953,42 @@ async def driver_update_me(request: web.Request) -> web.Response:
                                 "error": otp_res.get("message")
                                 or "Bu raqamda eski haydovchi hisobi bor. Uni ulash uchun avval Telegram botga /start yuboring.",
                                 "code": "link_otp_failed",
+                                **(
+                                    {"retry_after": otp_res["retry_after"]}
+                                    if otp_res.get("retry_after")
+                                    else {}
+                                ),
                             },
                             status=400,
+                        )
+                    bot_username = (getattr(config, "BOT_USERNAME", "") or "termizsariosiyotaxi_bot").lstrip("@")
+                    delivery = config.OTP_PROVIDER
+                    if delivery == "telegram":
+                        link_msg = (
+                            f"Bu raqamda eski haydovchi hisobingiz topildi. Tasdiqlash kodi Telegram bot "
+                            f"(@{bot_username}) orqali yuborildi. Ma'lumotlaringizni saqlab qolish "
+                            f"uchun botga kelgan 6 xonali kodni kiriting."
+                        )
+                    elif delivery in ("eskiz", "twilio"):
+                        link_msg = (
+                            f"Bu raqamda eski haydovchi hisobingiz topildi. Tasdiqlash kodi {target_phone} "
+                            f"raqamiga SMS orqali yuborildi. Ma'lumotlaringizni saqlab qolish "
+                            f"uchun kelgan 6 xonali kodni kiriting."
+                        )
+                    else:
+                        link_msg = (
+                            "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
+                            "qolish uchun yuborilgan 6 xonali tasdiqlash kodini kiriting."
                         )
                     return web.json_response(
                         {
                             "success": False,
                             "link_verification_required": True,
                             "phone": target_phone,
-                            "delivery": config.OTP_PROVIDER,
-                            "message": (
-                                "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
-                                "qolish uchun yuborilgan tasdiqlash kodini kiriting."
-                            ),
+                            "delivery": delivery,
+                            "bot_username": bot_username if delivery == "telegram" else None,
+                            "retry_after": int(getattr(config, "OTP_RESEND_COOLDOWN_SECONDS", 60) or 60),
+                            "message": link_msg,
                             **(
                                 {"dev_code": otp_res["dev_code"]}
                                 if otp_res.get("dev_code")
@@ -2825,19 +2848,42 @@ async def driver_google_request_link(request: web.Request) -> web.Response:
                     "error": otp_res.get("message")
                     or "Bu raqamda eski haydovchi hisobi bor. Uni ulash uchun avval Telegram botga /start yuboring.",
                     "code": "link_otp_failed",
+                    **(
+                        {"retry_after": otp_res["retry_after"]}
+                        if otp_res.get("retry_after")
+                        else {}
+                    ),
                 },
                 status=400,
+            )
+        bot_username = (getattr(config, "BOT_USERNAME", "") or "termizsariosiyotaxi_bot").lstrip("@")
+        delivery = config.OTP_PROVIDER
+        if delivery == "telegram":
+            link_msg = (
+                f"Bu raqamda eski haydovchi hisobingiz topildi. Tasdiqlash kodi Telegram bot "
+                f"(@{bot_username}) orqali yuborildi. Ma'lumotlaringizni saqlab qolish "
+                f"uchun botga kelgan 6 xonali kodni kiriting."
+            )
+        elif delivery in ("eskiz", "twilio"):
+            link_msg = (
+                f"Bu raqamda eski haydovchi hisobingiz topildi. Tasdiqlash kodi {target_phone} "
+                f"raqamiga SMS orqali yuborildi. Ma'lumotlaringizni saqlab qolish "
+                f"uchun kelgan 6 xonali kodni kiriting."
+            )
+        else:
+            link_msg = (
+                "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
+                "qolish uchun yuborilgan 6 xonali tasdiqlash kodini kiriting."
             )
         return web.json_response(
             {
                 "found": True,
                 "link_verification_required": True,
                 "phone": target_phone,
-                "delivery": config.OTP_PROVIDER,
-                "message": (
-                    "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
-                    "qolish uchun yuborilgan tasdiqlash kodini kiriting."
-                ),
+                "delivery": delivery,
+                "bot_username": bot_username if delivery == "telegram" else None,
+                "retry_after": int(getattr(config, "OTP_RESEND_COOLDOWN_SECONDS", 60) or 60),
+                "message": link_msg,
                 **({"dev_code": otp_res["dev_code"]} if otp_res.get("dev_code") else {}),
             }
         )
@@ -2925,6 +2971,8 @@ async def driver_google_confirm_link(request: web.Request) -> web.Response:
         target.last_active = datetime.utcnow()
 
         if (d.phone or "").startswith("google:"):
+            from app.models import SosAlert
+
             has_orders = (
                 session.query(Order.id)
                 .filter(or_(Order.driver_id == d.id, Order.target_driver_id == d.id))
@@ -2938,11 +2986,20 @@ async def driver_google_confirm_link(request: web.Request) -> web.Response:
             has_docs = (
                 session.query(DriverDocumentImage.id).filter_by(driver_id=d.id).first() is not None
             )
+            has_sos = session.query(SosAlert.id).filter_by(driver_id=d.id).first() is not None
             has_notif = (
-                session.query(NotificationLog.id).filter_by(driver_id=d.id).first() is not None
+                session.query(NotificationLog.id)
+                .filter_by(recipient_type="driver", recipient_id=d.id)
+                .first()
+                is not None
             )
-            if not (has_orders or has_payments or has_tx or has_docs or has_notif):
-                session.delete(d)
+            if not (has_orders or has_payments or has_tx or has_docs or has_sos or has_notif):
+                try:
+                    with session.begin_nested():
+                        session.delete(d)
+                        session.flush()
+                except Exception:
+                    logger.warning("Skipped deleting temporary Google driver shell id=%s", d.id)
 
         session.commit()
         session.refresh(target)
