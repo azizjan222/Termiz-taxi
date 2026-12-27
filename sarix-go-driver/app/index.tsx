@@ -9,12 +9,14 @@ export default function Index() {
   const isAuth = useDriverStore((s) => s.isAuthenticated);
   const isLoading = useDriverStore((s) => s.isLoading);
   const driver = useDriverStore((s) => s.driver);
+  const expireSession = useDriverStore((s) => s.expireSession);
   const params = useLocalSearchParams<{
     google_token?: string | string[];
     code?: string | string[];
     'amp;code'?: string | string[];
   }>();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const incompleteSession = isAuth && needsDriverProfileCompletion(driver);
 
   useEffect(() => {
     let alive = true;
@@ -30,11 +32,17 @@ export default function Index() {
     };
   }, []);
 
-  if (isLoading) return null;
-  if (isAuth) {
-    if (needsDriverProfileCompletion(driver)) {
-      return <Redirect href="/driver-documents" />;
+  useEffect(() => {
+    if (!isLoading && incompleteSession) {
+      expireSession();
     }
+  }, [isLoading, incompleteSession, expireSession]);
+
+  if (isLoading) return null;
+  if (incompleteSession) {
+    return <Redirect href="/login" />;
+  }
+  if (isAuth) {
     return <Redirect href="/(main)/orders" />;
   }
 

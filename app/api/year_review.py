@@ -172,6 +172,12 @@ async def driver_year_in_review(request: web.Request) -> web.Response:
     driver = _get_driver_from_request(request)
     if not driver:
         return web.json_response({"error": "Avtorizatsiya kerak"}, status=401)
+    effective_driver_phone = (driver.contact_phone or driver.phone or "").strip()
+    if not effective_driver_phone or effective_driver_phone.startswith("google:"):
+        return web.json_response(
+            {"error": "Ro'yxatdan o'tish yakunlanmagan", "code": "profile_incomplete"},
+            status=401,
+        )
 
     now_utc = datetime.utcnow()
     year = _resolve_review_year(request, now_utc)
@@ -345,6 +351,12 @@ async def passenger_year_in_review(request: web.Request) -> web.Response:
     user = get_current_user(request)
     if not user:
         return web.json_response({"error": "Avtorizatsiya kerak"}, status=401)
+    effective_user_phone = (user.contact_phone or user.phone or "").strip()
+    if not effective_user_phone or effective_user_phone.startswith("google:"):
+        return web.json_response(
+            {"error": "Ro'yxatdan o'tish yakunlanmagan", "code": "profile_incomplete"},
+            status=401,
+        )
 
     now_utc = datetime.utcnow()
     year = _resolve_review_year(request, now_utc)

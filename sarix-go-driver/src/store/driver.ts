@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { type Driver, getMe } from '../api/driver';
-import { clearAuthToken, getAuthToken } from '../api/client';
+import { clearAuthToken, getAuthToken, notifyUnauthorized } from '../api/client';
 
 const DRIVER_CACHE_KEY = 'sarixgo_driver_cache';
 const ONBOARDED_KEY = '@sarixgo-driver/onboarded';
@@ -81,6 +81,16 @@ export const useDriverStore = create<DriverState>((set, get) => ({
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
           try {
             const driver = await getMe({ skipUnauthorizedHandler: true, timeout: timeoutMs });
+            if (needsDriverProfileCompletion(driver)) {
+              await clearAuthToken();
+              await SecureStore.deleteItemAsync(DRIVER_CACHE_KEY).catch(() => {});
+              if (get().isAuthenticated) {
+                notifyUnauthorized();
+              } else {
+                set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
+              }
+              return;
+            }
             await SecureStore.setItemAsync(DRIVER_CACHE_KEY, JSON.stringify(driver)).catch(() => {});
             // Only apply if the driver did not sign out while the request was in flight.
             const currentToken = await getAuthToken();
@@ -94,14 +104,15 @@ export const useDriverStore = create<DriverState>((set, get) => ({
             return;
           } catch (e: any) {
             if (e?.response?.status === 401) {
+              const wasAuthenticated = get().isAuthenticated;
               await clearAuthToken();
               await SecureStore.deleteItemAsync(DRIVER_CACHE_KEY).catch(() => {});
               await AsyncStorage.setItem(ONBOARDED_KEY, 'true').catch(() => {});
               import('../services/backgroundLocation')
                 .then((m) => m.stopBackgroundLocation())
                 .catch(() => {});
-              if (get().isAuthenticated) {
-                get().expireSession();
+              if (wasAuthenticated) {
+                notifyUnauthorized();
               } else {
                 set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
               }

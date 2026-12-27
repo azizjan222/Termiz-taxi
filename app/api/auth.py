@@ -5,6 +5,7 @@ from datetime import datetime
 from aiohttp import web
 
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 
 from app.database import get_session
 from app.models import BonusTransaction, NotificationLog, Order, SavedAddress, User
@@ -228,7 +229,7 @@ async def me(request: web.Request) -> web.Response:
     })
 
 
-@require_auth
+@require_auth(allow_incomplete_profile=True)
 async def update_profile(request: web.Request) -> web.Response:
     """PATCH /api/auth/me - update profile."""
     user: User = request["user"]
@@ -277,18 +278,28 @@ async def update_profile(request: web.Request) -> web.Response:
                             status=403,
                         )
                     g_id = u.google_id or (u.telegram_id if (u.telegram_id or 0) < 0 else None)
-                    if existing_phone.google_id and g_id and existing_phone.google_id != g_id:
+                    existing_g_id = existing_phone.google_id or (
+                        existing_phone.telegram_id
+                        if (existing_phone.telegram_id or 0) < 0
+                        else None
+                    )
+                    if existing_g_id and g_id and existing_g_id != g_id:
                         return web.json_response(
                             {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"},
                             status=409,
                         )
+                    target_phone = (
+                        existing_phone.phone
+                        if existing_phone.phone and not existing_phone.phone.startswith("google:")
+                        else cp
+                    )
                     bot = request.app.get("bot")
                     otp_res = await create_and_send_otp(
                         session,
-                        existing_phone.phone,
+                        target_phone,
                         bot=bot,
                         recipient_type="passenger",
-                        purpose="link_passenger",
+                        purpose="passenger",
                     )
                     if not otp_res.get("success"):
                         return web.json_response(
@@ -304,7 +315,7 @@ async def update_profile(request: web.Request) -> web.Response:
                         {
                             "success": False,
                             "link_verification_required": True,
-                            "phone": existing_phone.phone,
+                            "phone": target_phone,
                             "delivery": _cfg.OTP_PROVIDER,
                             "message": (
                                 "Bu raqamda eski hisobingiz topildi. Ma'lumotlaringizni saqlab qolish "
@@ -323,7 +334,14 @@ async def update_profile(request: web.Request) -> web.Response:
         if "language" in data and data["language"] in SUPPORTED_LANGUAGES:
             u.language = data["language"]
 
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return web.json_response(
+                {"error": "Bu telefon raqami allaqachon ro'yxatdan o'tgan"},
+                status=409,
+            )
         session.refresh(u)
 
         if promoted_from_google:
@@ -745,7 +763,7 @@ async def google_verify_code(request: web.Request) -> web.Response:
     return await telegram_verify_code(request)
 
 
-@require_auth
+@require_auth(allow_incomplete_profile=True)
 async def google_confirm_link(request: web.Request) -> web.Response:
     """POST /api/auth/google/confirm-link
 
@@ -792,12 +810,20 @@ async def google_confirm_link(request: web.Request) -> web.Response:
             return web.json_response({"error": "Eski hisob topilmadi"}, status=404)
         if target.is_blocked:
             return web.json_response({"error": "Bu raqamga tegishli hisob bloklangan"}, status=403)
-        if target.google_id and target.google_id != g_id:
+        existing_g_id = target.google_id or (
+            target.telegram_id if (target.telegram_id or 0) < 0 else None
+        )
+        if existing_g_id and existing_g_id != g_id:
             return web.json_response(
                 {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"}, status=409
             )
 
-        ok, msg = verify_otp(session, target.phone, code, purpose="link_passenger")
+        target_phone = (
+            target.phone
+            if target.phone and not target.phone.startswith("google:")
+            else cp
+        )
+        ok, msg = verify_otp(session, target_phone, code, purpose="passenger")
         if not ok:
             return web.json_response({"error": msg}, status=400)
 

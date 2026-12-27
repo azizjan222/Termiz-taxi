@@ -7,7 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import i18n, { initI18n } from '../src/i18n';
 import { setUnauthorizedHandler } from '../src/api/client';
-import { useAuthStore } from '../src/store/auth';
+import { needsProfileCompletion, useAuthStore } from '../src/store/auth';
 import { useOrderStore } from '../src/store/order';
 import { useThemeStore } from '../src/store/theme';
 import { ForceUpdateModal } from '../src/components/ForceUpdateModal';
@@ -53,7 +53,9 @@ export default function RootLayout() {
   } = useAppUpdate(ready);
   const loadUser = useAuthStore((s) => s.loadUser);
   const isAuth = useAuthStore((s) => s.isAuthenticated);
-  const userId = useAuthStore((s) => s.user?.id);
+  const user = useAuthStore((s) => s.user);
+  const userId = user?.id;
+  const isProfileComplete = isAuth && !needsProfileCompletion(user);
   const themeInit = useThemeStore((s) => s.init);
   const themeColors = useThemeStore((s) => s.colors);
   const isDark = useThemeStore((s) => s.isDark);
@@ -138,7 +140,7 @@ export default function RootLayout() {
   // Register push token after auth, with foreground retry if initial registration failed.
   const pushRegisteredRef = useRef(false);
   useEffect(() => {
-    if (!isAuth || !ready || !splashDone) {
+    if (!isProfileComplete || !ready || !splashDone) {
       pushRegisteredRef.current = false;
       return;
     }
@@ -155,24 +157,24 @@ export default function RootLayout() {
       if (next === 'active') ensurePush();
     });
     return () => sub.remove();
-  }, [isAuth, ready, splashDone]);
+  }, [isProfileComplete, ready, splashDone]);
 
   // Pull admin announcements once signed in, and again whenever the app is brought back
   // to the foreground. Push is not a reliable delivery channel — it needs a registered
   // token on a real device — so this sync is what actually makes a broadcast arrive.
   useEffect(() => {
-    if (!isAuth || !ready || !splashDone) return;
+    if (!isProfileComplete || !ready || !splashDone) return;
     syncAnnouncements().catch(() => {});
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') syncAnnouncements().catch(() => {});
     });
     return () => sub.remove();
-  }, [isAuth, ready, splashDone]);
+  }, [isProfileComplete, ready, splashDone]);
 
   // Global passenger WebSocket so chat messages from the driver alert the passenger
   // even when they are on the Home, History, or Profile tab (not only on /order/[id]).
   useEffect(() => {
-    if (!isAuth || !ready || !splashDone || !userId) return;
+    if (!isProfileComplete || !ready || !splashDone || !userId) return;
     const ORDER_STATUS_EVENTS = new Set([
       'order_accepted',
       'order_started',
@@ -212,7 +214,7 @@ export default function RootLayout() {
       },
     });
     return () => handle.close();
-  }, [isAuth, ready, splashDone, userId]);
+  }, [isProfileComplete, ready, splashDone, userId]);
 
   // Persist every received push notification into the in-app history.
   useEffect(() => {

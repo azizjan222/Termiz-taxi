@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  BackHandler,
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
@@ -45,6 +46,7 @@ export default function NameScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
+  const expireSession = useAuthStore((s) => s.expireSession);
 
   const [name, setName] = useState(user?.first_name || '');
   const [lastName, setLastName] = useState(user?.last_name || '');
@@ -53,6 +55,16 @@ export default function NameScreen() {
   // The number currently registered for this account (Telegram contact / OTP phone).
   const registered = user?.contact_phone || user?.phone || '';
   const hasRegistered = isValidPhone(registered);
+
+  useEffect(() => {
+    if (hasRegistered) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      expireSession();
+      router.replace('/(auth)/telegram-login');
+      return true;
+    });
+    return () => sub.remove();
+  }, [hasRegistered, expireSession]);
   const [displayNumber, setDisplayNumber] = useState(hasRegistered ? registered : '');
   // Phone is REQUIRED: if we have no valid registered number, start in editing mode
   // so the user must enter one before continuing.

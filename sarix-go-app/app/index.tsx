@@ -13,12 +13,14 @@ export default function Index() {
   const isAuth = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
   const user = useAuthStore((s) => s.user);
+  const expireSession = useAuthStore((s) => s.expireSession);
   const params = useLocalSearchParams<{
     google_token?: string | string[];
     code?: string | string[];
     'amp;code'?: string | string[];
   }>();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const incompleteSession = isAuth && needsProfileCompletion(user);
 
   useEffect(() => {
     AsyncStorage.getItem(ONBOARDING_KEY)
@@ -26,12 +28,19 @@ export default function Index() {
       .catch(() => setOnboarded(false));
   }, []);
 
+  useEffect(() => {
+    if (!isLoading && incompleteSession) {
+      expireSession();
+    }
+  }, [isLoading, incompleteSession, expireSession]);
+
   if (isLoading || onboarded === null) return null;
 
+  if (incompleteSession) {
+    return <Redirect href="/(auth)/telegram-login" />;
+  }
+
   if (isAuth) {
-    if (needsProfileCompletion(user)) {
-      return <Redirect href="/(auth)/name" />;
-    }
     return <Redirect href="/(tabs)/home" />;
   }
 

@@ -379,16 +379,40 @@ def _get_driver_from_request(request: web.Request) -> Driver | None:
     return None
 
 
-def require_driver(handler):
-    async def wrapper(request: web.Request):
-        driver = _get_driver_from_request(request)
-        if not driver:
-            return web.json_response(
-                {"error": "Avtorizatsiya talab qilinadi"}, status=401
-            )
-        request["driver"] = driver
-        return await handler(request)
-    return wrapper
+def _is_incomplete_driver_profile(driver: Driver) -> bool:
+    """Return True if a Google driver shell has not yet saved a real phone number."""
+    effective_phone = (driver.contact_phone or driver.phone or "").strip()
+    return not effective_phone or effective_phone.startswith("google:")
+
+
+def require_driver(handler=None, *, allow_incomplete_profile: bool = False):
+    """Decorator: require valid driver JWT and attach driver to request.
+
+    Rejects incomplete Google driver shells with 401 on every endpoint unless
+    `allow_incomplete_profile=True` is explicitly set on onboarding/linking routes.
+    """
+    def decorator(fn):
+        async def wrapper(request: web.Request):
+            driver = _get_driver_from_request(request)
+            if not driver:
+                return web.json_response(
+                    {"error": "Avtorizatsiya talab qilinadi"}, status=401
+                )
+            if not allow_incomplete_profile and _is_incomplete_driver_profile(driver):
+                return web.json_response(
+                    {
+                        "error": "Ro'yxatdan o'tish yakunlanmagan",
+                        "code": "profile_incomplete",
+                    },
+                    status=401,
+                )
+            request["driver"] = driver
+            return await fn(request)
+        return wrapper
+
+    if handler is not None:
+        return decorator(handler)
+    return decorator
 
 
 async def get_car_models(request: web.Request) -> web.Response:
@@ -697,7 +721,7 @@ async def _notify_admin_documents_ready(request: web.Request, payload: dict) -> 
         logger.error("Could not notify admin about submitted documents: %s", e)
 
 
-@require_driver
+@require_driver(allow_incomplete_profile=True)
 async def submit_documents(request: web.Request) -> web.Response:
     """POST /api/driver/documents/submit
 
@@ -851,7 +875,7 @@ async def driver_me(request: web.Request) -> web.Response:
     return web.json_response(payload)
 
 
-@require_driver
+@require_driver(allow_incomplete_profile=True)
 async def driver_update_me(request: web.Request) -> web.Response:
     """PATCH /api/driver/me - update the driver's own registration details.
 
@@ -899,18 +923,28 @@ async def driver_update_me(request: web.Request) -> web.Response:
                             status=403,
                         )
                     g_id = d.google_id or (d.telegram_id if (d.telegram_id or 0) < 0 else None)
-                    if existing_phone.google_id and g_id and existing_phone.google_id != g_id:
+                    existing_g_id = existing_phone.google_id or (
+                        existing_phone.telegram_id
+                        if (existing_phone.telegram_id or 0) < 0
+                        else None
+                    )
+                    if existing_g_id and g_id and existing_g_id != g_id:
                         return web.json_response(
                             {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"},
                             status=409,
                         )
+                    target_phone = (
+                        existing_phone.phone
+                        if existing_phone.phone and not existing_phone.phone.startswith("google:")
+                        else cp
+                    )
                     bot = request.app.get("bot")
                     otp_res = await create_and_send_otp(
                         session,
-                        existing_phone.phone,
+                        target_phone,
                         bot=bot,
                         recipient_type="driver",
-                        purpose="link_driver",
+                        purpose="driver",
                     )
                     if not otp_res.get("success"):
                         return web.json_response(
@@ -926,7 +960,7 @@ async def driver_update_me(request: web.Request) -> web.Response:
                         {
                             "success": False,
                             "link_verification_required": True,
-                            "phone": existing_phone.phone,
+                            "phone": target_phone,
                             "delivery": config.OTP_PROVIDER,
                             "message": (
                                 "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
@@ -966,13 +1000,24 @@ async def driver_update_me(request: web.Request) -> web.Response:
                     return web.json_response({"error": "Yilni to'g'ri kiriting"}, status=400)
             d.car_year = year or None
 
+        from sqlalchemy.exc import IntegrityError
+
         d.last_active = datetime.utcnow()
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return web.json_response(
+                {"error": "Bu telefon raqami allaqachon ro'yxatdan o'tgan"}, status=409
+            )
         session.refresh(d)
         return web.json_response({"success": True, "driver": _serialize_driver(d)})
-    except Exception as e:
+    except Exception:
         session.rollback()
-        return web.json_response({"error": str(e)}, status=500)
+        logger.exception("Failed to update driver profile")
+        return web.json_response(
+            {"error": "Ma'lumotlarni saqlashda xatolik yuz berdi"}, status=500
+        )
     finally:
         session.close()
 
@@ -2705,7 +2750,7 @@ async def driver_google_verify_code(request: web.Request) -> web.Response:
     return await driver_telegram_verify_code(request)
 
 
-@require_driver
+@require_driver(allow_incomplete_profile=True)
 async def driver_google_request_link(request: web.Request) -> web.Response:
     """POST /api/driver/google/request-link
 
@@ -2753,18 +2798,26 @@ async def driver_google_request_link(request: web.Request) -> web.Response:
             return web.json_response(
                 {"error": "Bu raqamga tegishli haydovchi hisobi bloklangan"}, status=403
             )
-        if existing.google_id and existing.google_id != g_id:
+        existing_g_id = existing.google_id or (
+            existing.telegram_id if (existing.telegram_id or 0) < 0 else None
+        )
+        if existing_g_id and existing_g_id != g_id:
             return web.json_response(
                 {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"}, status=409
             )
 
+        target_phone = (
+            existing.phone
+            if existing.phone and not existing.phone.startswith("google:")
+            else cp
+        )
         bot = request.app.get("bot")
         otp_res = await create_and_send_otp(
             session,
-            existing.phone,
+            target_phone,
             bot=bot,
             recipient_type="driver",
-            purpose="link_driver",
+            purpose="driver",
         )
         if not otp_res.get("success"):
             return web.json_response(
@@ -2779,7 +2832,7 @@ async def driver_google_request_link(request: web.Request) -> web.Response:
             {
                 "found": True,
                 "link_verification_required": True,
-                "phone": existing.phone,
+                "phone": target_phone,
                 "delivery": config.OTP_PROVIDER,
                 "message": (
                     "Bu raqamda eski haydovchi hisobingiz topildi. Ma'lumotlaringizni saqlab "
@@ -2792,7 +2845,7 @@ async def driver_google_request_link(request: web.Request) -> web.Response:
         session.close()
 
 
-@require_driver
+@require_driver(allow_incomplete_profile=True)
 async def driver_google_confirm_link(request: web.Request) -> web.Response:
     """POST /api/driver/google/confirm-link
 
@@ -2842,12 +2895,20 @@ async def driver_google_confirm_link(request: web.Request) -> web.Response:
             return web.json_response(
                 {"error": "Bu raqamga tegishli haydovchi hisobi bloklangan"}, status=403
             )
-        if target.google_id and target.google_id != g_id:
+        existing_g_id = target.google_id or (
+            target.telegram_id if (target.telegram_id or 0) < 0 else None
+        )
+        if existing_g_id and existing_g_id != g_id:
             return web.json_response(
                 {"error": "Bu telefon raqami boshqa Google akkauntga ulangan"}, status=409
             )
 
-        ok, msg = verify_otp(session, target.phone, code, purpose="link_driver")
+        target_phone = (
+            target.phone
+            if target.phone and not target.phone.startswith("google:")
+            else cp
+        )
+        ok, msg = verify_otp(session, target_phone, code, purpose="driver")
         if not ok:
             return web.json_response({"error": msg}, status=400)
 

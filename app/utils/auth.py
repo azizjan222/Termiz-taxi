@@ -105,15 +105,39 @@ def get_current_user(request: web.Request) -> Optional[User]:
         session.close()
 
 
-def require_auth(handler):
-    """Decorator: require valid JWT, attach user to request."""
-    async def wrapper(request: web.Request):
-        user = get_current_user(request)
-        if not user:
-            return web.json_response(
-                {"error": "Avtorizatsiya talab qilinadi"},
-                status=401,
-            )
-        request["user"] = user
-        return await handler(request)
-    return wrapper
+def is_incomplete_profile(user: User) -> bool:
+    """Return True if a Google sign-in shell has not yet saved a real phone number."""
+    effective_phone = (user.contact_phone or user.phone or "").strip()
+    return not effective_phone or effective_phone.startswith("google:")
+
+
+def require_auth(handler=None, *, allow_incomplete_profile: bool = False):
+    """Decorator: require valid JWT, attach user to request.
+
+    Rejects incomplete Google shell accounts (no real phone saved yet) with 401 on
+    every endpoint unless `allow_incomplete_profile=True` is explicitly passed for
+    profile-completion / account-linking endpoints.
+    """
+    def decorator(fn):
+        async def wrapper(request: web.Request):
+            user = get_current_user(request)
+            if not user:
+                return web.json_response(
+                    {"error": "Avtorizatsiya talab qilinadi"},
+                    status=401,
+                )
+            if not allow_incomplete_profile and is_incomplete_profile(user):
+                return web.json_response(
+                    {
+                        "error": "Ro'yxatdan o'tish yakunlanmagan",
+                        "code": "profile_incomplete",
+                    },
+                    status=401,
+                )
+            request["user"] = user
+            return await fn(request)
+        return wrapper
+
+    if handler is not None:
+        return decorator(handler)
+    return decorator

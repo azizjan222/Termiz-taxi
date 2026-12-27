@@ -306,15 +306,19 @@ async def _eskiz_login() -> Optional[str]:
     data = {"email": config.ESKIZ_EMAIL, "password": config.ESKIZ_PASSWORD}
 
     async with aiohttp.ClientSession() as http:
-        async with http.post(url, data=data, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            if resp.status != 200:
-                logger.error(f"Eskiz login failed: {resp.status}")
-                return None
-            result = await resp.json()
-            _eskiz_token = result.get("data", {}).get("token")
-            # tokens are valid ~30 days; refresh after 25 days
-            _eskiz_token_expires = datetime.utcnow() + timedelta(days=25)
-            return _eskiz_token
+        try:
+            async with http.post(url, data=data, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                if resp.status != 200:
+                    logger.error(f"Eskiz login failed: {resp.status}")
+                    return None
+                result = await resp.json()
+                _eskiz_token = result.get("data", {}).get("token")
+                # tokens are valid ~30 days; refresh after 25 days
+                _eskiz_token_expires = datetime.utcnow() + timedelta(days=25)
+                return _eskiz_token
+        except Exception as e:
+            logger.error(f"Eskiz login exception: {e}")
+            return None
 
 
 async def _send_via_eskiz(phone: str, code: str) -> tuple[bool, str]:

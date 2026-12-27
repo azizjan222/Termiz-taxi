@@ -7,7 +7,7 @@ import { Alert, AppState } from 'react-native';
 
 import i18n, { initI18n } from '../src/i18n';
 import { setUnauthorizedHandler } from '../src/api/client';
-import { useDriverStore } from '../src/store/driver';
+import { needsDriverProfileCompletion, useDriverStore } from '../src/store/driver';
 import { useThemeStore } from '../src/store/theme';
 import {
   registerPushToken,
@@ -64,6 +64,7 @@ export default function RootLayout() {
   const isAuth = useDriverStore((s) => s.isAuthenticated);
   const isOnline = useDriverStore((s) => s.isOnline);
   const driver = useDriverStore((s) => s.driver);
+  const isProfileComplete = isAuth && !needsDriverProfileCompletion(driver);
   const themeInit = useThemeStore((s) => s.init);
   const themeColors = useThemeStore((s) => s.colors);
   const isDark = useThemeStore((s) => s.isDark);
@@ -145,7 +146,7 @@ export default function RootLayout() {
   // Retrying when the app returns to the foreground covers the recoverable cases (network
   // came back, permission granted later from Settings).
   useEffect(() => {
-    if (!(isAuth && ready && splashDone)) return;
+    if (!(isProfileComplete && ready && splashDone)) return;
     let cancelled = false;
 
     const attempt = () => {
@@ -164,19 +165,19 @@ export default function RootLayout() {
       cancelled = true;
       sub.remove();
     };
-  }, [isAuth, ready, splashDone, driver?.has_push_token]);
+  }, [isProfileComplete, ready, splashDone, driver?.has_push_token]);
 
   // Pull admin announcements once signed in, and again whenever the app is brought back
   // to the foreground. Push is not a reliable delivery channel — it needs a registered
   // token on a real device — so this sync is what actually makes a broadcast arrive.
   useEffect(() => {
-    if (!(isAuth && ready && splashDone)) return;
+    if (!(isProfileComplete && ready && splashDone)) return;
     syncAnnouncements().catch(() => {});
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') syncAnnouncements().catch(() => {});
     });
     return () => sub.remove();
-  }, [isAuth, ready, splashDone]);
+  }, [isProfileComplete, ready, splashDone]);
 
   // Session expiry: the server rejected our token (HTTP 401, or the realtime socket's
   // "unauthorized" frame). Sign the driver out locally and send them to login.
@@ -206,19 +207,19 @@ export default function RootLayout() {
   // App-wide realtime order socket: connect once the driver is authenticated and the
   // navigation stack is mounted, disconnect on logout / id loss.
   useEffect(() => {
-    if (ready && splashDone && isAuth && driver?.telegram_id) {
+    if (ready && splashDone && isProfileComplete && driver?.telegram_id) {
       realtime.connect(driver.telegram_id);
       return () => {
         realtime.disconnect();
       };
     }
-  }, [ready, splashDone, isAuth, driver?.telegram_id]);
+  }, [ready, splashDone, isProfileComplete, driver?.telegram_id]);
 
   // Keep the Android Foreground Service & background order watcher active whenever the
   // driver is Online so new orders trigger loud notifications even when the app is
   // minimized, another app is in front, or the phone screen is locked.
   useEffect(() => {
-    if (!ready || !splashDone || !isAuth) return;
+    if (!ready || !splashDone || !isProfileComplete) return;
     if (isOnline && driver?.is_verified) {
       startOnlineBackgroundWatch({
         labels: {

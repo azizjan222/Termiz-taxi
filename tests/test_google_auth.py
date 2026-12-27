@@ -226,7 +226,7 @@ async def test_passenger_google_links_existing_telegram_account_preserving_data(
 
         otp_row = (
             db.query(OtpCode)
-            .filter_by(phone="+998901112233", purpose="link_passenger", is_used=False)
+            .filter_by(phone="+998901112233", purpose="passenger", is_used=False)
             .first()
         )
         assert otp_row is not None
@@ -315,7 +315,7 @@ async def test_driver_google_links_existing_telegram_driver_preserving_balance(d
 
         otp_row = (
             db.query(OtpCode)
-            .filter_by(phone="+998909998877", purpose="link_driver", is_used=False)
+            .filter_by(phone="+998909998877", purpose="driver", is_used=False)
             .first()
         )
         assert otp_row is not None
@@ -364,6 +364,45 @@ def test_render_google_code_page_preserves_ampersand_in_script_and_blocks_unsafe
             email="user@example.com",
             app_title="Sarix Go",
         )
+
+
+async def test_second_gmail_entering_phone_owned_by_another_google_returns_409(db, monkeypatch):
+    # Legacy Google account: only negative telegram_id stored (google_id is NULL)
+    existing = User(
+        phone="+998905554433",
+        telegram_id=-471131956248,
+        google_id=None,
+        first_name="FirstGmail",
+    )
+    db.add(existing)
+    db.commit()
+
+    async def fake_verify(*, id_token="", access_token=""):
+        return {
+            "sub": "second-gmail-sub-222",
+            "email": "second@gmail.com",
+            "first_name": "Second",
+            "last_name": "Gmail",
+            "picture": "",
+        }
+
+    monkeypatch.setattr(gauth, "verify_google_token", fake_verify)
+    client = await _client()
+    try:
+        login_res = await client.post("/api/auth/google", json={"id_token": "tok2"})
+        assert login_res.status == 200
+        shell_token = (await login_res.json())["token"]
+
+        patch_res = await client.patch(
+            "/api/auth/me",
+            json={"first_name": "Azizoff", "last_name": "29", "contact_phone": "+998905554433"},
+            headers={"Authorization": f"Bearer {shell_token}"},
+        )
+        assert patch_res.status == 409
+        body = await patch_res.json()
+        assert "boshqa Google akkauntga ulangan" in body.get("error", "")
+    finally:
+        await client.close()
 
 
 

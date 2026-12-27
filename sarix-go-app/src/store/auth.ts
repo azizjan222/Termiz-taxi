@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import type { User } from '../api/auth';
 import { getMe } from '../api/auth';
-import { clearAuthToken, getAuthToken } from '../api/client';
+import { clearAuthToken, getAuthToken, notifyUnauthorized } from '../api/client';
 
 const USER_CACHE_KEY = 'sarixgo_user_cache';
 const ONBOARDING_KEY = '@sarixgo/onboarded';
@@ -74,6 +74,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
           try {
             const user = await getMe({ skipUnauthorizedHandler: true, timeout: timeoutMs });
+            if (needsProfileCompletion(user)) {
+              await clearAuthToken();
+              await SecureStore.deleteItemAsync(USER_CACHE_KEY).catch(() => {});
+              if (get().isAuthenticated) {
+                notifyUnauthorized();
+              } else {
+                set({ user: null, isAuthenticated: false, isLoading: false });
+              }
+              return;
+            }
             await SecureStore.setItemAsync(USER_CACHE_KEY, JSON.stringify(user)).catch(() => {});
             const currentToken = await getAuthToken();
             if (!currentToken) return;
@@ -82,11 +92,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           } catch (e: any) {
             if (e?.response?.status === 401) {
               // Token genuinely rejected -> log out.
+              const wasAuthenticated = get().isAuthenticated;
               await clearAuthToken();
               await SecureStore.deleteItemAsync(USER_CACHE_KEY).catch(() => {});
               await AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => {});
-              if (get().isAuthenticated) {
-                get().expireSession();
+              if (wasAuthenticated) {
+                notifyUnauthorized();
               } else {
                 set({ user: null, isAuthenticated: false, isLoading: false });
               }
