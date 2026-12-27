@@ -70,10 +70,21 @@ export const getAuthToken = async (): Promise<string | null> => {
   return null;
 };
 
-export const setAuthToken = async (t: string) => {
+export const setAuthToken = async (t: string, options?: { persist?: boolean }) => {
   cachedToken = t;
   unauthorizedFired = false;
+  if (options?.persist === false) {
+    try {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+    } catch {}
+    return;
+  }
   await SecureStore.setItemAsync(TOKEN_KEY, t);
+};
+
+export const persistCurrentAuthToken = async () => {
+  if (!cachedToken) return;
+  await SecureStore.setItemAsync(TOKEN_KEY, cachedToken);
 };
 
 export const clearAuthToken = async () => {

@@ -832,6 +832,15 @@ def _serialize_order(o: Order, include_passenger: bool = False) -> dict:
 @require_driver
 async def driver_me(request: web.Request) -> web.Response:
     driver: Driver = request["driver"]
+    effective_phone = (driver.contact_phone or driver.phone or "").strip()
+    if not effective_phone or effective_phone.startswith("google:"):
+        return web.json_response(
+            {
+                "error": "Ro'yxatdan o'tish yakunlanmagan",
+                "code": "profile_incomplete",
+            },
+            status=401,
+        )
     payload = _serialize_driver(driver)
     # The order-accept floor, so the app stops hardcoding it. Three screens had their own
     # `20000` literal, which meant changing the threshold — here or in the admin panel's

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '../../src/components/Icon';
-import { useDriverStore } from '../../src/store/driver';
+import { needsDriverProfileCompletion, useDriverStore } from '../../src/store/driver';
 import { useThemeStore } from '../../src/store/theme';
 
 const TabIcon: React.FC<{
@@ -25,10 +25,14 @@ export default function MainLayout() {
   const isDark = useThemeStore((s) => s.isDark);
   const isAuthenticated = useDriverStore((s) => s.isAuthenticated);
   const isLoading = useDriverStore((s) => s.isLoading);
+  const driver = useDriverStore((s) => s.driver);
   const insets = useSafeAreaInsets();
 
   if (!isLoading && !isAuthenticated) {
     return <Redirect href="/login" />;
+  }
+  if (!isLoading && needsDriverProfileCompletion(driver)) {
+    return <Redirect href="/driver-documents" />;
   }
 
   const activePillBg = isDark ? 'rgba(20, 184, 166, 0.16)' : '#ECFDF5';

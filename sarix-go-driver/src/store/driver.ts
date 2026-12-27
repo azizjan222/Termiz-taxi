@@ -7,6 +7,19 @@ import { clearAuthToken, getAuthToken } from '../api/client';
 const DRIVER_CACHE_KEY = 'sarixgo_driver_cache';
 const ONBOARDED_KEY = '@sarixgo-driver/onboarded';
 
+export function hasValidDriverPhone(driver: Driver | null | undefined): boolean {
+  if (!driver) return false;
+  const contact = (driver.contact_phone || '').trim();
+  if (contact && !contact.startsWith('google:')) return true;
+  const phone = (driver.phone || '').trim();
+  return Boolean(phone) && !phone.startsWith('google:');
+}
+
+export function needsDriverProfileCompletion(driver: Driver | null | undefined): boolean {
+  if (!driver) return false;
+  return !driver.first_name?.trim() || !hasValidDriverPhone(driver);
+}
+
 interface DriverState {
   driver: Driver | null;
   isAuthenticated: boolean;
@@ -38,7 +51,7 @@ export const useDriverStore = create<DriverState>((set, get) => ({
       isLoading: false,
       isOnline: d?.is_online || false,
     });
-    if (d) {
+    if (d && !needsDriverProfileCompletion(d)) {
       SecureStore.setItemAsync(DRIVER_CACHE_KEY, JSON.stringify(d)).catch(() => {});
       AsyncStorage.setItem(ONBOARDED_KEY, 'true').catch(() => {});
     } else {
@@ -105,6 +118,12 @@ export const useDriverStore = create<DriverState>((set, get) => ({
       };
 
       if (cached) {
+        if (needsDriverProfileCompletion(cached)) {
+          await clearAuthToken();
+          await SecureStore.deleteItemAsync(DRIVER_CACHE_KEY).catch(() => {});
+          set({ driver: null, isAuthenticated: false, isOnline: false, isLoading: false });
+          return;
+        }
         set({
           driver: cached,
           isAuthenticated: true,

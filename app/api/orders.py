@@ -207,6 +207,15 @@ async def create_order(request: web.Request) -> web.Response:
     }
     """
     user: User = request["user"]
+    effective_phone = (user.contact_phone or user.phone or "").strip()
+    if not effective_phone or effective_phone.startswith("google:"):
+        return web.json_response(
+            {
+                "error": "Buyurtma berishdan oldin telefon raqamingizni kiriting",
+                "code": "phone_required",
+            },
+            status=400,
+        )
     try:
         data = await request.json()
     except Exception:

@@ -36,7 +36,7 @@ import {
   DEFAULT_CAR_MODELS,
 } from '../src/api/driver';
 import { describeApiError } from '../src/api/errors';
-import { useDriverStore } from '../src/store/driver';
+import { needsDriverProfileCompletion, useDriverStore } from '../src/store/driver';
 import { useThemeStore } from '../src/store/theme';
 import { typography, spacing, radius, gradients } from '../src/theme';
 import type { ThemeColors } from '../src/theme/colors-themed';
@@ -396,7 +396,10 @@ export default function DriverDocumentsScreen() {
     !!carNumber.trim() &&
     coreDocsUploaded;
 
+  const canSkipToApp = !needsDriverProfileCompletion(driver);
+
   const handleSkipToApp = () => {
+    if (!canSkipToApp) return;
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -555,13 +558,15 @@ export default function DriverDocumentsScreen() {
         end={{ x: 1, y: 1 }}
         style={styles.header}
       >
-        <TouchableOpacity
-          onPress={handleSkipToApp}
-          style={styles.headerBackBtn}
-          activeOpacity={0.8}
-        >
-          <Icon name="back" size={24} color={colors.textOnPrimary} />
-        </TouchableOpacity>
+        {canSkipToApp ? (
+          <TouchableOpacity
+            onPress={handleSkipToApp}
+            style={styles.headerBackBtn}
+            activeOpacity={0.8}
+          >
+            <Icon name="back" size={24} color={colors.textOnPrimary} />
+          </TouchableOpacity>
+        ) : null}
         <View style={styles.headerIconCircle}>
           <Icon name="document" size={36} color={colors.primary} />
         </View>
@@ -858,13 +863,15 @@ export default function DriverDocumentsScreen() {
           loading={submitting}
           variant={allDone ? 'success' : 'outline'}
         />
-        <TouchableOpacity
-          style={styles.skipBtn}
-          onPress={handleSkipToApp}
-          activeOpacity={0.75}
-        >
-          <Text style={styles.skipBtnText}>{t('docs.skipForNow')}</Text>
-        </TouchableOpacity>
+        {canSkipToApp ? (
+          <TouchableOpacity
+            style={styles.skipBtn}
+            onPress={handleSkipToApp}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.skipBtnText}>{t('docs.skipForNow')}</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       </KeyboardAvoidingView>
 

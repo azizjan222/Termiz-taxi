@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { useAuthStore } from '../src/store/auth';
+import { needsProfileCompletion, useAuthStore } from '../src/store/auth';
 
 const ONBOARDING_KEY = '@sarixgo/onboarded';
 
@@ -12,6 +12,7 @@ const ONBOARDING_KEY = '@sarixgo/onboarded';
 export default function Index() {
   const isAuth = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const user = useAuthStore((s) => s.user);
   const params = useLocalSearchParams<{
     google_token?: string | string[];
     code?: string | string[];
@@ -28,6 +29,9 @@ export default function Index() {
   if (isLoading || onboarded === null) return null;
 
   if (isAuth) {
+    if (needsProfileCompletion(user)) {
+      return <Redirect href="/(auth)/name" />;
+    }
     return <Redirect href="/(tabs)/home" />;
   }
 

@@ -8,6 +8,19 @@ import { clearAuthToken, getAuthToken } from '../api/client';
 const USER_CACHE_KEY = 'sarixgo_user_cache';
 const ONBOARDING_KEY = '@sarixgo/onboarded';
 
+export function hasValidUserPhone(user: User | null | undefined): boolean {
+  if (!user) return false;
+  const contact = (user.contact_phone || '').trim();
+  if (contact && !contact.startsWith('google:')) return true;
+  const phone = (user.phone || '').trim();
+  return Boolean(phone) && !phone.startsWith('google:');
+}
+
+export function needsProfileCompletion(user: User | null | undefined): boolean {
+  if (!user) return false;
+  return !user.first_name?.trim() || !hasValidUserPhone(user);
+}
+
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
@@ -31,8 +44,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   setUser: (user) => {
     set({ user, isAuthenticated: !!user, isLoading: false });
-    // Cache the user so transient network errors don't log the user out.
-    if (user) {
+    // Cache the user only once their profile is complete (real phone + name), so closing
+    // the app mid-registration never persists an incomplete Google session.
+    if (user && !needsProfileCompletion(user)) {
       SecureStore.setItemAsync(USER_CACHE_KEY, JSON.stringify(user)).catch(() => {});
       AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => {});
     } else {
@@ -89,6 +103,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       };
 
       if (cached) {
+        if (needsProfileCompletion(cached)) {
+          await clearAuthToken();
+          await SecureStore.deleteItemAsync(USER_CACHE_KEY).catch(() => {});
+          set({ user: null, isAuthenticated: false, isLoading: false });
+          return;
+        }
         set({ user: cached, isAuthenticated: true, isLoading: false });
         void refreshFromServer(2, 10000);
         return;

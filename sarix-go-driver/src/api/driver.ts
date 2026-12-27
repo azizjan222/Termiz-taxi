@@ -1,4 +1,4 @@
-import { api, setAuthToken } from './client';
+import { api, persistCurrentAuthToken, setAuthToken } from './client';
 
 /**
  * Used only until /api/driver/me answers with the real `min_balance`.
@@ -370,8 +370,19 @@ export interface UpdateDriverInfoResponse {
   dev_code?: string;
 }
 
+function isDriverProfileComplete(driver?: Driver | null): boolean {
+  if (!driver || !driver.first_name?.trim()) return false;
+  const contact = (driver.contact_phone || '').trim();
+  if (contact && !contact.startsWith('google:')) return true;
+  const phone = (driver.phone || '').trim();
+  return Boolean(phone) && !phone.startsWith('google:');
+}
+
 export async function updateDriverInfo(data: DriverInfoUpdate): Promise<UpdateDriverInfoResponse> {
   const response = await api.patch<UpdateDriverInfoResponse>('/api/driver/me', data);
+  if (response.data.driver && isDriverProfileComplete(response.data.driver)) {
+    await persistCurrentAuthToken();
+  }
   return response.data;
 }
 
@@ -768,7 +779,9 @@ export async function googleLogin(params: {
     (response.data.status === 'verified' || response.data.status === 'documents_required') &&
     response.data.token
   ) {
-    await setAuthToken(response.data.token);
+    await setAuthToken(response.data.token, {
+      persist: isDriverProfileComplete(response.data.driver),
+    });
   }
   return response.data;
 }
@@ -790,7 +803,9 @@ export async function googleVerifyCode(
     (response.data.status === 'verified' || response.data.status === 'documents_required') &&
     response.data.token
   ) {
-    await setAuthToken(response.data.token);
+    await setAuthToken(response.data.token, {
+      persist: isDriverProfileComplete(response.data.driver),
+    });
   }
   return response.data;
 }

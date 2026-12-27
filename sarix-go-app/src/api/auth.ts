@@ -1,4 +1,4 @@
-import { api, setAuthToken } from './client';
+import { api, persistCurrentAuthToken, setAuthToken } from './client';
 
 export interface User {
   id: number;
@@ -66,8 +66,19 @@ export interface UpdateProfileResponse {
   dev_code?: string;
 }
 
+function isUserProfileComplete(user?: User | null): boolean {
+  if (!user || !user.first_name?.trim()) return false;
+  const contact = (user.contact_phone || '').trim();
+  if (contact && !contact.startsWith('google:')) return true;
+  const phone = (user.phone || '').trim();
+  return Boolean(phone) && !phone.startsWith('google:');
+}
+
 export async function updateProfile(data: Partial<User>): Promise<UpdateProfileResponse> {
   const response = await api.patch<UpdateProfileResponse>('/api/auth/me', data);
+  if (response.data.user && isUserProfileComplete(response.data.user)) {
+    await persistCurrentAuthToken();
+  }
   return response.data;
 }
 
@@ -165,7 +176,9 @@ export async function googleVerifyCode(
     { token, code }
   );
   if (response.data.status === 'verified' && response.data.token) {
-    await setAuthToken(response.data.token);
+    await setAuthToken(response.data.token, {
+      persist: isUserProfileComplete(response.data.user),
+    });
   }
   return response.data;
 }
@@ -176,7 +189,9 @@ export async function googleLogin(payload: {
 }): Promise<TelegramCheckResponse> {
   const response = await api.post<TelegramCheckResponse>('/api/auth/google', payload);
   if (response.data.status === 'verified' && response.data.token) {
-    await setAuthToken(response.data.token);
+    await setAuthToken(response.data.token, {
+      persist: isUserProfileComplete(response.data.user),
+    });
   }
   return response.data;
 }

@@ -204,6 +204,15 @@ async def verify_otp_endpoint(request: web.Request) -> web.Response:
 async def me(request: web.Request) -> web.Response:
     """GET /api/auth/me - return current user info."""
     user: User = request["user"]
+    effective_phone = (user.contact_phone or user.phone or "").strip()
+    if not effective_phone or effective_phone.startswith("google:"):
+        return web.json_response(
+            {
+                "error": "Ro'yxatdan o'tish yakunlanmagan",
+                "code": "profile_incomplete",
+            },
+            status=401,
+        )
     return web.json_response({
         "id": user.id,
         "phone": user.phone,
@@ -245,6 +254,7 @@ async def update_profile(request: web.Request) -> web.Response:
             u.first_name = first_name or None
         if has_last:
             u.last_name = last_name or None
+        promoted_from_google = False
         if "contact_phone" in data:
             from app.services.otp import normalize_phone
             cp = normalize_phone(str(data.get("contact_phone") or "")) if data.get("contact_phone") else ""
@@ -308,12 +318,32 @@ async def update_profile(request: web.Request) -> web.Response:
                         }
                     )
                 u.phone = cp
+                promoted_from_google = True
             u.contact_phone = cp or None
         if "language" in data and data["language"] in SUPPORTED_LANGUAGES:
             u.language = data["language"]
 
         session.commit()
         session.refresh(u)
+
+        if promoted_from_google:
+            try:
+                import asyncio
+
+                from app.bot.notifications import notify_admin_new_passenger
+                full_name = " ".join(p for p in [u.first_name, u.last_name] if p).strip()
+                asyncio.create_task(
+                    notify_admin_new_passenger(
+                        request.app.get("bot"),
+                        name=full_name,
+                        phone=u.phone or "",
+                        source="app",
+                        user_id=u.id,
+                        telegram_id=u.telegram_id,
+                    )
+                )
+            except Exception:
+                pass
 
         return web.json_response({
             "success": True,
@@ -463,7 +493,7 @@ def _issue_passenger_login(db, sess, profile_photo_url: str = "") -> web.Respons
         logger.exception("Failed to apply pending referral for user %s", user.id)
 
     jwt_token = create_token(user.id, user.phone)
-    if is_new:
+    if is_new and not is_google_placeholder:
         try:
             import asyncio
 

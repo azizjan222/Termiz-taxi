@@ -4,7 +4,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Icon, type IconName } from '../../src/components/Icon';
-import { useAuthStore } from '../../src/store/auth';
+import { needsProfileCompletion, useAuthStore } from '../../src/store/auth';
 import { useThemeStore } from '../../src/store/theme';
 import { radius } from '../../src/theme';
 import { TAB_BAR_HEIGHT } from '../../src/theme/tabBar';
@@ -81,9 +81,13 @@ function AppTabBar({ state, descriptors, navigation, insets }: AppTabBarProps) {
 export default function TabsLayout() {
   const { t } = useTranslation();
   const isAuth = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
 
   if (!isAuth) {
     return <Redirect href="/(auth)/telegram-login" />;
+  }
+  if (needsProfileCompletion(user)) {
+    return <Redirect href="/(auth)/name" />;
   }
 
   return (

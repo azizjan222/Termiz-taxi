@@ -142,8 +142,15 @@ async def test_passenger_google_start_and_verify_code(db):
         assert verify_body["token"]
         assert verify_body["user"]["first_name"] == "Malika"
 
-        # Updating contact_phone on a Google passenger promotes the primary phone too
+        # Incomplete Google account must NOT restore a session via GET /api/auth/me
         jwt_token = verify_body["token"]
+        me_before = await client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+        )
+        assert me_before.status == 401
+
+        # Updating contact_phone on a Google passenger promotes the primary phone too
         patch_res = await client.patch(
             "/api/auth/me",
             json={"contact_phone": "+998912345678", "first_name": "Malika"},
@@ -153,6 +160,12 @@ async def test_passenger_google_start_and_verify_code(db):
         patch_body = await patch_res.json()
         assert patch_body["user"]["contact_phone"] == "+998912345678"
         assert patch_body["user"]["phone"] == "+998912345678"
+
+        me_after = await client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+        )
+        assert me_after.status == 200
     finally:
         await client.close()
 
