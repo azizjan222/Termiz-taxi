@@ -66,6 +66,14 @@ export default function ConfirmOrderScreen() {
       .toString()
       .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
+  // Card payment is not yet active in the app — keep cash selected.
+  useEffect(() => {
+    if (orderStore.paymentMethod !== 'cash') {
+      orderStore.setField('paymentMethod', 'cash');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderStore.paymentMethod]);
+
   useEffect(() => {
     if (!BONUS_UI_ENABLED) return;
     let active = true;
@@ -470,30 +478,45 @@ export default function ConfirmOrderScreen() {
           </View>
         )}
 
-        {/* To'lov usuli: Naqd pul yoki Karta */}
+        {/* To'lov usuli: Naqd pul (Karta vaqtincha faol emas) */}
         <View style={[styles.card, { marginTop: spacing.md }]}>
           <Text style={styles.cardTitle}>{t('newOrder.paymentMethod')}</Text>
           <View style={styles.toggleRow}>
             {(['cash', 'card'] as const).map((method) => {
-              const active = orderStore.paymentMethod === method;
+              const isCard = method === 'card';
+              const active = !isCard && orderStore.paymentMethod === 'cash';
               return (
                 <TouchableOpacity
                   key={method}
-                  style={[styles.toggleCard, active && styles.toggleCardActive]}
-                  onPress={() => orderStore.setField('paymentMethod', method)}
+                  style={[
+                    styles.toggleCard,
+                    active && styles.toggleCardActive,
+                    isCard && styles.toggleCardDisabled,
+                  ]}
+                  onPress={isCard ? undefined : () => orderStore.setField('paymentMethod', 'cash')}
+                  disabled={isCard}
                   activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active, disabled: isCard }}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Icon
                       name={method === 'cash' ? 'cash' : 'card'}
                       size={18}
-                      color={active ? colors.primary : colors.textSecondary}
+                      color={
+                        isCard
+                          ? colors.textMuted
+                          : active
+                          ? colors.primary
+                          : colors.textSecondary
+                      }
                     />
                     <Text
                       style={[
                         styles.toggleTitle,
                         { marginTop: 0, flex: 1 },
                         active && styles.toggleTitleActive,
+                        isCard && styles.toggleTitleDisabled,
                       ]}
                     >
                       {t(method === 'cash' ? 'order.cash' : 'order.card')}
@@ -653,6 +676,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   toggleTitleActive: {
     color: colors.primary,
+  },
+  toggleCardDisabled: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    opacity: 0.48,
+  },
+  toggleTitleDisabled: {
+    color: colors.textMuted,
   },
   toggleSub: {
     ...typography.small,

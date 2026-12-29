@@ -595,6 +595,7 @@ def create_app(bot=None) -> web.Application:
     app.router.add_post("/api/auth/google/confirm-link", auth_api.google_confirm_link)
     app.router.add_get("/api/auth/me", auth_api.me)
     app.router.add_patch("/api/auth/me", auth_api.update_profile)
+    app.router.add_post("/api/auth/change-phone", auth_api.change_phone)
 
     # Routes (yo'nalishlar)
     app.router.add_get("/api/routes/cities", routes_api.list_cities)

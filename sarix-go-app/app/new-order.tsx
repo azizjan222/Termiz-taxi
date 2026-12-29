@@ -131,6 +131,14 @@ export default function NewOrderScreen() {
     }).start();
   }, [persons, segAnim]);
 
+  // Card payment is not yet active in the app — keep cash selected.
+  useEffect(() => {
+    if (orderStore.paymentMethod !== 'cash') {
+      orderStore.setField('paymentMethod', 'cash');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderStore.paymentMethod]);
+
   const handleSegLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
     setSegWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev));
@@ -577,31 +585,20 @@ export default function NewOrderScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.paymentPill,
-              orderStore.paymentMethod === 'card' && styles.paymentPillActive,
-            ]}
-            onPress={() => orderStore.setField('paymentMethod', 'card')}
-            activeOpacity={0.85}
+            style={[styles.paymentPill, styles.paymentPillDisabled]}
+            disabled
+            activeOpacity={1}
             accessibilityRole="button"
-            accessibilityState={{ selected: orderStore.paymentMethod === 'card' }}
+            accessibilityState={{ selected: false, disabled: true }}
           >
             <Icon
               name="card"
               size={18}
-              color={orderStore.paymentMethod === 'card' ? colors.primary : colors.textSecondary}
+              color={colors.textMuted}
             />
-            <Text
-              style={[
-                styles.paymentPillText,
-                orderStore.paymentMethod === 'card' && styles.paymentPillTextActive,
-              ]}
-            >
+            <Text style={[styles.paymentPillText, styles.paymentPillTextDisabled]}>
               {t('order.card')}
             </Text>
-            {orderStore.paymentMethod === 'card' && (
-              <Icon name="check" size={15} color={colors.primary} />
-            )}
           </TouchableOpacity>
         </View>
 
@@ -820,23 +817,17 @@ export default function NewOrderScreen() {
               )}
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[
-                styles.payOption,
-                orderStore.paymentMethod === 'card' && styles.payOptionSelected,
-              ]}
-              onPress={() => {
-                orderStore.setField('paymentMethod', 'card');
-                setPaymentSheet(false);
-              }}
-              activeOpacity={0.85}
+            <View
+              style={styles.payOptionDisabled}
+              accessibilityRole="button"
+              accessibilityState={{ selected: false, disabled: true }}
             >
-              <Icon name="card" size={20} color={colors.text} style={styles.payOptionIcon} />
-              <Text style={styles.payOptionText}>{t('order.card')}</Text>
-              {orderStore.paymentMethod === 'card' && (
-                <Icon name="check" size={16} color={colors.primary} />
-              )}
-            </TouchableOpacity>
+              <Icon name="card" size={20} color={colors.textMuted} style={styles.payOptionIcon} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.payOptionTextDisabled}>{t('order.card')}</Text>
+                <Text style={styles.sheetNote}>{t('newOrder.cardSoon')}</Text>
+              </View>
+            </View>
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
@@ -1179,6 +1170,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   paymentPillTextActive: {
     color: colors.primary,
+  },
+  paymentPillDisabled: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    opacity: 0.48,
+  },
+  paymentPillTextDisabled: {
+    color: colors.textMuted,
   },
 
   // Quick preference tags

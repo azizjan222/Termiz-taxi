@@ -259,7 +259,7 @@ async def update_profile(request: web.Request) -> web.Response:
         if "contact_phone" in data:
             from app.services.otp import normalize_phone
             cp = normalize_phone(str(data.get("contact_phone") or "")) if data.get("contact_phone") else ""
-            if cp and not (cp.startswith("+998") and len(cp) == 13):
+            if cp and not (cp.startswith("+998") and len(cp) == 13 and cp[1:].isdigit()):
                 return web.json_response({"error": "Telefon raqam noto'g'ri"}, status=400)
             is_google_shell = (u.phone or "").startswith("google:")
             if cp and is_google_shell:
@@ -353,6 +353,21 @@ async def update_profile(request: web.Request) -> web.Response:
                     )
                 u.phone = cp
                 promoted_from_google = True
+            elif cp:
+                # Prevent setting a contact phone that already belongs to another account.
+                existing_other = (
+                    session.query(User.id)
+                    .filter(
+                        or_(User.phone == cp, User.contact_phone == cp),
+                        User.id != u.id,
+                    )
+                    .first()
+                )
+                if existing_other:
+                    return web.json_response(
+                        {"error": "Bu telefon raqami boshqa hisobga biriktirilgan"},
+                        status=409,
+                    )
             u.contact_phone = cp or None
         if "language" in data and data["language"] in SUPPORTED_LANGUAGES:
             u.language = data["language"]
@@ -399,6 +414,81 @@ async def update_profile(request: web.Request) -> web.Response:
                 "profile_photo_url": u.profile_photo_url,
             },
         })
+    finally:
+        session.close()
+
+
+@require_auth
+async def change_phone(request: web.Request) -> web.Response:
+    """POST /api/auth/change-phone - change authenticated passenger's phone number."""
+    user: User = request["user"]
+    try:
+        data = await read_json_object(request)
+        raw_phone = read_str(data, "phone", max_length=32)
+    except BodyError as e:
+        return e.response
+
+    if not raw_phone:
+        return web.json_response({"error": "Telefon raqam kerak"}, status=400)
+
+    cp = normalize_phone(raw_phone)
+    if not (cp.startswith("+998") and len(cp) == 13 and cp[1:].isdigit()):
+        return web.json_response(
+            {"error": "Telefon raqam noto'g'ri. Format: +998XXXXXXXXX"},
+            status=400,
+        )
+
+    session = get_session()
+    try:
+        u = session.query(User).filter_by(id=user.id).first()
+        if not u:
+            return web.json_response({"error": "User not found"}, status=404)
+
+        existing = (
+            session.query(User.id)
+            .filter(
+                or_(User.phone == cp, User.contact_phone == cp),
+                User.id != u.id,
+            )
+            .first()
+        )
+        if existing:
+            return web.json_response(
+                {"error": "Bu telefon raqami boshqa hisobga biriktirilgan"},
+                status=409,
+            )
+
+        u.phone = cp
+        u.contact_phone = cp
+        u.last_active = datetime.utcnow()
+
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return web.json_response(
+                {"error": "Bu telefon raqami boshqa hisobga biriktirilgan"},
+                status=409,
+            )
+
+        session.refresh(u)
+        jwt_token = create_token(u.id, u.phone)
+        return web.json_response(
+            {
+                "success": True,
+                "token": jwt_token,
+                "user": {
+                    "id": u.id,
+                    "phone": u.phone,
+                    "contact_phone": u.contact_phone,
+                    "first_name": u.first_name,
+                    "last_name": u.last_name,
+                    "language": u.language,
+                    "bonus_balance": u.bonus_balance,
+                    "profile_photo_url": u.profile_photo_url,
+                },
+            }
+        )
     finally:
         session.close()
 

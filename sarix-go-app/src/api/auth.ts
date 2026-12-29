@@ -84,6 +84,21 @@ export async function updateProfile(data: Partial<User>): Promise<UpdateProfileR
   return response.data;
 }
 
+export interface ChangePhoneResponse {
+  success: boolean;
+  token?: string;
+  user?: User;
+  error?: string;
+}
+
+export async function changePhone(phone: string): Promise<ChangePhoneResponse> {
+  const response = await api.post<ChangePhoneResponse>('/api/auth/change-phone', { phone });
+  if (response.data.token) {
+    await setAuthToken(response.data.token);
+  }
+  return response.data;
+}
+
 export async function uploadProfilePhoto(uri: string): Promise<{ url: string }> {
   const form = new FormData();
   const name = uri.split('/').pop() || 'profile.jpg';

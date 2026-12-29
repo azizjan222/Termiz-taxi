@@ -26,7 +26,7 @@ import { Icon, type IconName } from '../../src/components/Icon';
 import { LogoutConfirmModal } from '../../src/components/LogoutConfirmModal';
 import { YearInReviewModal } from '../../src/components/YearInReviewModal';
 import { useAuthStore } from '../../src/store/auth';
-import { uploadProfilePhoto, updateProfile } from '../../src/api/auth';
+import { uploadProfilePhoto, updateProfile, changePhone } from '../../src/api/auth';
 import { API_URL } from '../../src/api/client';
 import { describeApiError } from '../../src/api/errors';
 import { changeLanguage, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../src/i18n';
@@ -56,6 +56,23 @@ interface MenuItem {
   onPress: () => void;
 }
 
+function extractUzLocalDigits(raw?: string | null): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.startsWith('998') && digits.length >= 12) {
+    return digits.slice(3, 12);
+  }
+  return digits.slice(0, 9);
+}
+
+function formatUzLocalPhone(local9: string): string {
+  const d = local9.replace(/\D/g, '').slice(0, 9);
+  const p1 = d.slice(0, 2);
+  const p2 = d.slice(2, 5);
+  const p3 = d.slice(5, 7);
+  const p4 = d.slice(7, 9);
+  return [p1, p2, p3, p4].filter(Boolean).join(' ');
+}
+
 export default function ProfileScreen() {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -77,11 +94,15 @@ export default function ProfileScreen() {
   const [yearReviewVisible, setYearReviewVisible] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [phoneSheetVisible, setPhoneSheetVisible] = useState(false);
+  const [phoneDigits, setPhoneDigits] = useState('');
+  const [savingPhone, setSavingPhone] = useState(false);
 
   const aliveRef = useRef(true);
   useEffect(() => () => { aliveRef.current = false; }, []);
   const photoInFlightRef = useRef(false);
   const saveInFlightRef = useRef(false);
+  const phoneSaveInFlightRef = useRef(false);
 
   const uploadFromSource = async (source: 'gallery' | 'camera') => {
     if (photoInFlightRef.current) return;
@@ -161,6 +182,52 @@ export default function ProfileScreen() {
     }
   };
 
+  const displayPhone =
+    user?.contact_phone && !user.contact_phone.startsWith('google:')
+      ? user.contact_phone
+      : user?.phone && !user.phone.startsWith('google:')
+      ? user.phone
+      : '';
+
+  const openChangePhoneModal = () => {
+    setPhoneDigits(extractUzLocalDigits(displayPhone));
+    setPhoneSheetVisible(true);
+  };
+
+  const handleSavePhone = async () => {
+    if (phoneSaveInFlightRef.current) return;
+    const local9 = extractUzLocalDigits(phoneDigits);
+    if (local9.length !== 9) {
+      Alert.alert(t('common.error'), t('profile.invalidPhone'));
+      return;
+    }
+    const fullPhone = `+998${local9}`;
+    phoneSaveInFlightRef.current = true;
+    try {
+      setSavingPhone(true);
+      const res = await changePhone(fullPhone);
+      const current = useAuthStore.getState().user;
+      if (current) {
+        setUser({
+          ...current,
+          ...(res.user || {}),
+          phone: res.user?.phone ?? fullPhone,
+          contact_phone: res.user?.contact_phone ?? fullPhone,
+        });
+      }
+      if (aliveRef.current) {
+        setPhoneSheetVisible(false);
+        Alert.alert(t('common.done'), t('profile.phoneChangedSuccess'));
+      }
+    } catch (e: any) {
+      if (!aliveRef.current) return;
+      Alert.alert(t('common.error'), describeApiError(e, t));
+    } finally {
+      phoneSaveInFlightRef.current = false;
+      if (aliveRef.current) setSavingPhone(false);
+    }
+  };
+
   const confirmLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -226,6 +293,13 @@ export default function ProfileScreen() {
       },
     ],
     [
+      {
+        icon: 'phone',
+        labelKey: 'profile.changePhone',
+        iconBg: isDark ? 'rgba(16, 185, 129, 0.18)' : '#ECFDF5',
+        iconColor: isDark ? '#34D399' : '#059669',
+        onPress: openChangePhoneModal,
+      },
       {
         icon: 'card',
         labelKey: 'profile.paymentMethods',
@@ -336,11 +410,16 @@ export default function ProfileScreen() {
           <Text style={styles.userName} numberOfLines={1}>
             {user?.first_name || ''}
           </Text>
-          <Text style={styles.userPhone}>
-            {user?.phone?.startsWith('google:')
-              ? user?.contact_phone || 'Google'
-              : user?.phone}
-          </Text>
+          <TouchableOpacity
+            style={styles.userPhonePill}
+            onPress={openChangePhoneModal}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={t('profile.changePhone')}
+          >
+            <Text style={styles.userPhone}>{displayPhone || 'Google'}</Text>
+            <Icon name="edit" size={12} color="rgba(255,255,255,0.85)" />
+          </TouchableOpacity>
         </LinearGradient>
 
         <View style={styles.body}>
@@ -627,6 +706,75 @@ export default function ProfileScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Floating Bottom Sheet 4: Change Phone Number */}
+      <Modal
+        visible={phoneSheetVisible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => { if (!savingPhone) setPhoneSheetVisible(false); }}
+      >
+        <KeyboardAvoidingView
+          style={styles.sheetOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={styles.sheetBackdrop}
+            onPress={() => { if (!savingPhone) setPhoneSheetVisible(false); }}
+          />
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{t('profile.changePhoneTitle')}</Text>
+
+            {!!displayPhone && (
+              <View style={styles.currentPhoneRow}>
+                <Text style={styles.currentPhoneLabel}>{t('profile.currentPhone')}</Text>
+                <Text style={styles.currentPhoneValue}>{displayPhone}</Text>
+              </View>
+            )}
+
+            <Text style={styles.modalLabel}>{t('profile.newPhoneLabel')}</Text>
+            <View style={styles.phoneInputWrap}>
+              <Text style={styles.phonePrefix}>+998</Text>
+              <TextInput
+                style={styles.phoneInput}
+                value={formatUzLocalPhone(phoneDigits)}
+                onChangeText={(txt) => setPhoneDigits(extractUzLocalDigits(txt))}
+                placeholder="90 123 45 67"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="phone-pad"
+                maxLength={14}
+                editable={!savingPhone}
+              />
+            </View>
+            <Text style={styles.phoneHint}>{t('profile.changePhoneHint')}</Text>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnCancel]}
+                onPress={() => setPhoneSheetVisible(false)}
+                disabled={savingPhone}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalBtnCancelText}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnSave]}
+                onPress={handleSavePhone}
+                disabled={savingPhone}
+                activeOpacity={0.85}
+              >
+                {savingPhone ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalBtnSaveText}>{t('common.save')}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       <YearInReviewModal
         visible={yearReviewVisible}
         onClose={() => setYearReviewVisible(false)}
@@ -720,10 +868,19 @@ const createStyles = (colors: ThemeColors, isDark: boolean) => StyleSheet.create
     borderColor: '#FFFFFF',
   },
   userName: { ...typography.h2, color: '#FFFFFF', fontWeight: '800' },
+  userPhonePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
   userPhone: {
     fontSize: 14,
-    color: 'rgba(255,255,255,0.8)',
-    marginTop: 3,
+    color: 'rgba(255,255,255,0.9)',
     fontVariant: ['tabular-nums'],
   },
   body: { paddingHorizontal: 18, marginTop: -28 },
@@ -1031,4 +1188,58 @@ const createStyles = (colors: ThemeColors, isDark: boolean) => StyleSheet.create
   modalBtnCancelText: { fontSize: 15, fontWeight: '700', color: colors.textSecondary },
   modalBtnSave: { backgroundColor: colors.primary },
   modalBtnSaveText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
+  currentPhoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  currentPhoneLabel: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  currentPhoneValue: {
+    fontSize: 14,
+    color: colors.text,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  phoneInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+  },
+  phonePrefix: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+    marginRight: 8,
+    fontVariant: ['tabular-nums'],
+  },
+  phoneInput: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.text,
+    paddingVertical: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  phoneHint: {
+    fontSize: 12.5,
+    color: colors.textSecondary,
+    lineHeight: 18,
+    marginBottom: 16,
+  },
 });

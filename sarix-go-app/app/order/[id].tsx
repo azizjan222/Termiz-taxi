@@ -46,6 +46,13 @@ import { connectPassengerSocket } from '../../src/services/passengerSocket';
 import { useThemeStore } from '../../src/store/theme';
 import { typography, spacing, radius } from '../../src/theme';
 import type { ThemeColors } from '../../src/theme/colors-themed';
+import {
+  derivePassengerTarget,
+  ETA_AVG_SPEED_KMH,
+  formatDistance,
+  formatEta,
+  haversineMeters,
+} from '../../src/utils/orderMap';
 
 // If the socket has delivered no driver position for this long we treat it as dead and let
 // the 10s poll refresh the marker instead of leaving it frozen.
@@ -477,19 +484,45 @@ export default function OrderDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, id]);
 
-  // Live-follow: recenter the map on the driver whenever their position updates, so the
-  // passenger can track the driver moving in real time.
-  //
-  // Gated on `following`: this used to recenter unconditionally, so a passenger who panned
-  // away to look at the route ahead was yanked back to the car on the very next position
-  // frame — every few seconds, with no way to stop it. Panning now hands them control and
-  // a "recenter" button gives it back.
+  const mapTarget = useMemo(
+    () => derivePassengerTarget(order),
+    [order?.status, order?.from_lat, order?.from_lon, order?.to_lat, order?.to_lon]
+  );
+
+  const lastRouteKeyRef = useRef<string | null>(null);
+
+  // Live-follow & route line: keep the road route between the driver and the active
+  // target (pickup before boarding, destination once in_progress) up to date.
+  // Gated on `following` for camera moves so panning away is respected until recentered.
   useEffect(() => {
-    if (mapReady && driverLoc && following) {
+    if (!mapReady) return;
+    if (driverLoc && mapTarget) {
+      const routeKey = `${driverLoc.lat.toFixed(4)},${driverLoc.lon.toFixed(4)}->${mapTarget.lat.toFixed(4)},${mapTarget.lon.toFixed(4)}`;
+      if (lastRouteKeyRef.current !== routeKey) {
+        lastRouteKeyRef.current = routeKey;
+        if (following) {
+          programmaticMoveAtRef.current = Date.now();
+        }
+        mapRef.current?.drawRoute(
+          [driverLoc.lat, driverLoc.lon],
+          [mapTarget.lat, mapTarget.lon],
+          following
+        );
+        if (following) {
+          mapRef.current?.fitBounds([
+            { id: 'driver', lat: driverLoc.lat, lon: driverLoc.lon },
+            { id: 'target', lat: mapTarget.lat, lon: mapTarget.lon },
+          ]);
+        }
+      }
+    } else if (driverLoc && following) {
       programmaticMoveAtRef.current = Date.now();
       mapRef.current?.setCenter(driverLoc.lat, driverLoc.lon);
+    } else if (mapTarget && following) {
+      programmaticMoveAtRef.current = Date.now();
+      mapRef.current?.setCenter(mapTarget.lat, mapTarget.lon);
     }
-  }, [mapReady, driverLoc, following]);
+  }, [mapReady, driverLoc, mapTarget, following]);
 
   /** A camera move we did not cause means the passenger panned/zoomed: stop following. */
   const handleMapCameraMove = useCallback(() => {
@@ -500,11 +533,20 @@ export default function OrderDetailScreen() {
 
   const handleRecenter = useCallback(() => {
     setFollowing(true);
-    if (driverLoc) {
+    if (driverLoc && mapTarget) {
+      programmaticMoveAtRef.current = Date.now();
+      mapRef.current?.fitBounds([
+        { id: 'driver', lat: driverLoc.lat, lon: driverLoc.lon },
+        { id: 'target', lat: mapTarget.lat, lon: mapTarget.lon },
+      ]);
+    } else if (driverLoc) {
       programmaticMoveAtRef.current = Date.now();
       mapRef.current?.setCenter(driverLoc.lat, driverLoc.lon);
+    } else if (mapTarget) {
+      programmaticMoveAtRef.current = Date.now();
+      mapRef.current?.setCenter(mapTarget.lat, mapTarget.lon);
     }
-  }, [driverLoc]);
+  }, [driverLoc, mapTarget]);
 
   // Flip the "position is stale" flag on a timer: nothing else re-renders while the driver
   // is silent, which is exactly the case we need to surface.
@@ -815,77 +857,109 @@ export default function OrderDetailScreen() {
           )}
         </View>
 
-        {/* Live driver location map (while the trip is active) */}
+        {/* Live driver location, route & distance map (while the trip is active) */}
         {isActive &&
           order.driver &&
-          (driverLoc || (order.from_lat != null && order.from_lon != null)) && (
-          <View style={styles.mapCard}>
-            <YandexMap
-              ref={mapRef}
-              style={styles.map}
-              initialLat={driverLoc?.lat ?? order.from_lat ?? undefined}
-              initialLon={driverLoc?.lon ?? order.from_lon ?? undefined}
-              initialZoom={15}
-              onMapReady={() => {
-                programmaticMoveAtRef.current = Date.now();
-                setMapReady(true);
-              }}
-              onCameraMove={handleMapCameraMove}
-              markers={[
-                ...(driverLoc
-                  ? [{
-                      id: 'driver',
-                      lat: driverLoc.lat,
-                      lon: driverLoc.lon,
-                      label: t('driverMap.driverPin'),
-                      color: '#0E1B3D',
-                    } as MapMarker]
-                  : []),
-                ...(order.from_lat != null && order.from_lon != null
-                  ? [{
-                      id: 'pickup',
-                      lat: order.from_lat,
-                      lon: order.from_lon,
-                      label: t('driverMap.pickupPin'),
-                      color: '#10B981',
-                    } as MapMarker]
-                  : []),
-              ]}
-            />
-            <View style={styles.mapFloatingPill}>
-              <View
-                style={[
-                  styles.mapLiveDot,
-                  {
-                    backgroundColor: !driverLoc
-                      ? '#F59E0B'
-                      : locationStale
-                      ? '#F59E0B'
-                      : '#10B981',
-                  },
-                ]}
-              />
-              <Text style={styles.mapFloatingPillText} numberOfLines={1}>
-                {!driverLoc
-                  ? t('driverMap.waiting')
-                  : locationStale
-                  ? t('driverMap.stale')
-                  : t('driverMap.title')}
-              </Text>
-            </View>
-            {!following && driverLoc && (
-              <TouchableOpacity
-                style={styles.recenterBtn}
-                onPress={handleRecenter}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel={t('driverMap.recenter')}
-              >
-                <Icon name="target" size={18} color={colors.primary} />
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+          (driverLoc || mapTarget) && (() => {
+            const distanceMeters =
+              driverLoc && mapTarget ? haversineMeters(driverLoc, mapTarget) : NaN;
+            const hasLiveDistance =
+              !!driverLoc && !locationStale && !!mapTarget && Number.isFinite(distanceMeters);
+            let pillText: string;
+            if (!driverLoc) {
+              pillText = t('driverMap.waiting');
+            } else if (locationStale) {
+              pillText = t('driverMap.stale');
+            } else if (hasLiveDistance) {
+              if ((driverArrived && isAccepted) || distanceMeters < 50) {
+                pillText = t('driverMap.nearbyShort');
+              } else {
+                const distLabel = formatDistance(distanceMeters, {
+                  km: t('driverMap.unitKm'),
+                  m: t('driverMap.unitM'),
+                });
+                const etaLabel = formatEta(
+                  distanceMeters,
+                  ETA_AVG_SPEED_KMH,
+                  t('driverMap.minutes')
+                );
+                pillText = `${distLabel} · ~${etaLabel}`;
+              }
+            } else {
+              pillText = t('driverMap.title');
+            }
+            const targetPinLabel = isInProgress
+              ? t('driverMap.destPin')
+              : t('driverMap.pickupPin');
+
+            return (
+              <View style={styles.mapCard}>
+                <YandexMap
+                  ref={mapRef}
+                  style={styles.map}
+                  initialLat={driverLoc?.lat ?? mapTarget?.lat ?? undefined}
+                  initialLon={driverLoc?.lon ?? mapTarget?.lon ?? undefined}
+                  initialZoom={14}
+                  onMapReady={() => {
+                    programmaticMoveAtRef.current = Date.now();
+                    setMapReady(true);
+                  }}
+                  onCameraMove={handleMapCameraMove}
+                  markers={[
+                    ...(driverLoc
+                      ? [{
+                          id: 'driver',
+                          lat: driverLoc.lat,
+                          lon: driverLoc.lon,
+                          label: t('driverMap.driverPin'),
+                          color: '#0E1B3D',
+                        } as MapMarker]
+                      : []),
+                    ...(mapTarget
+                      ? [{
+                          id: isInProgress ? 'destination' : 'pickup',
+                          lat: mapTarget.lat,
+                          lon: mapTarget.lon,
+                          label: targetPinLabel,
+                          color: '#10B981',
+                        } as MapMarker]
+                      : []),
+                  ]}
+                />
+                <View style={styles.mapFloatingPill} pointerEvents="none">
+                  <View
+                    style={[
+                      styles.mapLiveDot,
+                      {
+                        backgroundColor: !driverLoc
+                          ? '#F59E0B'
+                          : locationStale
+                          ? '#F59E0B'
+                          : '#10B981',
+                      },
+                    ]}
+                  />
+                  {hasLiveDistance && (
+                    <Icon name="location" size={12} color={colors.primary} />
+                  )}
+                  <Text style={styles.mapFloatingPillText} numberOfLines={1}>
+                    {pillText}
+                  </Text>
+                </View>
+                {!following && (driverLoc || mapTarget) && (
+                  <TouchableOpacity
+                    style={styles.recenterBtn}
+                    onPress={handleRecenter}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('driverMap.recenter')}
+                  >
+                    <Icon name="target" size={18} color={colors.primary} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            );
+          })()}
 
         {/* Modern Driver & Vehicle Card */}
         {order.driver && (

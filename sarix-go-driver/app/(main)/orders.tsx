@@ -77,6 +77,7 @@ export default function OrdersScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [accepting, setAccepting] = useState<number | null>(null);
   const [showGuideBanner, setShowGuideBanner] = useState(false);
+  const [showApprovedBonusRibbon, setShowApprovedBonusRibbon] = useState(false);
   // Synchronous guard so two rapid taps cannot both pass the check before a re-render.
   const acceptInFlightRef = useRef(false);
   const [canReceive, setCanReceive] = useState(true);
@@ -919,6 +920,33 @@ export default function OrdersScreen() {
     } catch {}
   };
 
+  // One-time welcome ribbon shown after the driver is approved: reminds them
+  // about the 1-month free bonus period and the 10% per-order commission afterward.
+  useEffect(() => {
+    if (!driver?.id || !isVerified) {
+      setShowApprovedBonusRibbon(false);
+      return;
+    }
+    const key = `driver_approved_bonus_notice_v1_${driver.id}`;
+    let active = true;
+    AsyncStorage.getItem(key)
+      .then((seen) => {
+        if (active) setShowApprovedBonusRibbon(seen !== 'dismissed');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [driver?.id, isVerified]);
+
+  const dismissApprovedBonusRibbon = async () => {
+    setShowApprovedBonusRibbon(false);
+    if (!driver?.id) return;
+    try {
+      await AsyncStorage.setItem(`driver_approved_bonus_notice_v1_${driver.id}`, 'dismissed');
+    } catch {}
+  };
+
   const effFrom = corridorFilter?.from || activeCorridor?.from_city || '';
   const effTo = corridorFilter?.to || activeCorridor?.to_city || '';
   const isReturnMode =
@@ -1068,6 +1096,60 @@ export default function OrdersScreen() {
           >
             <Icon name="close" size={16} color={colors.textMuted} />
           </TouchableOpacity>
+        </View>
+      )}
+
+      {/* One-time ribbon after driver approval: 1 month free bonus + 10% commission reminder */}
+      {isVerified && showApprovedBonusRibbon && (
+        <View style={styles.bonusNoticeWrap}>
+          <LinearGradient
+            colors={isDark ? ['#064E3B', '#0F766E'] : ['#ECFDF5', '#D1FAE5']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.bonusNoticeCard}
+          >
+            <View style={styles.bonusNoticeTopRow}>
+              <View style={styles.bonusNoticeIcon}>
+                <Icon name="gift" size={18} color={isDark ? '#6EE7B7' : '#047857'} />
+              </View>
+              <Text
+                style={[
+                  styles.bonusNoticeTitle,
+                  { color: isDark ? '#ECFDF5' : '#064E3B' },
+                ]}
+              >
+                {t('more.approvedBonusTitle')}
+              </Text>
+              <TouchableOpacity
+                style={styles.bonusNoticeClose}
+                onPress={dismissApprovedBonusRibbon}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('more.approvedBonusGotIt')}
+              >
+                <Icon name="close" size={16} color={isDark ? '#A7F3D0' : '#047857'} />
+              </TouchableOpacity>
+            </View>
+            <Text
+              style={[
+                styles.bonusNoticeBody,
+                { color: isDark ? '#D1FAE5' : '#065F46' },
+              ]}
+            >
+              {t('more.approvedBonusBody')}
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.bonusNoticeBtn,
+                { backgroundColor: isDark ? '#10B981' : '#059669' },
+              ]}
+              onPress={dismissApprovedBonusRibbon}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+            >
+              <Text style={styles.bonusNoticeBtnText}>{t('more.approvedBonusGotIt')}</Text>
+            </TouchableOpacity>
+          </LinearGradient>
         </View>
       )}
 
@@ -1435,6 +1517,57 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   title: { ...typography.h1, color: colors.text },
   headerSub: { ...typography.small, color: colors.textMuted, marginTop: 2, fontWeight: '600' },
+  bonusNoticeWrap: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  bonusNoticeCard: {
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: '#10B981',
+    gap: 8,
+  },
+  bonusNoticeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  bonusNoticeIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bonusNoticeTitle: {
+    ...typography.bodyBold,
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  bonusNoticeClose: {
+    padding: 4,
+  },
+  bonusNoticeBody: {
+    ...typography.small,
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  bonusNoticeBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    marginTop: 2,
+  },
+  bonusNoticeBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
   trialChip: {
     alignSelf: 'flex-start',
     marginHorizontal: spacing.lg,

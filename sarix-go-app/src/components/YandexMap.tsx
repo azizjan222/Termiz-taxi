@@ -31,7 +31,7 @@ export interface YandexMapProps {
 export interface YandexMapHandle {
   setCenter: (lat: number, lon: number, zoom?: number) => void;
   fitBounds: (markers: MapMarker[]) => void;
-  drawRoute: (from: [number, number], to: [number, number]) => void;
+  drawRoute: (from: [number, number], to: [number, number], autoFit?: boolean) => void;
   /**
    * Reverse-geocode a coordinate using the in-map Yandex JS API (ymaps.geocode).
    * This reuses the SAME (working) JS API key that renders the map and the map's
@@ -131,7 +131,7 @@ const YandexMap = forwardRef<YandexMapHandle, YandexMapProps>((props, ref) => {
   useImperativeHandle(ref, () => ({
     setCenter: (lat, lon, zoom) => sendCommand({ type: 'setCenter', lat, lon, zoom }),
     fitBounds: (markers) => sendCommand({ type: 'fitBounds', markers }),
-    drawRoute: (from, to) => sendCommand({ type: 'drawRoute', from, to }),
+    drawRoute: (from, to, autoFit) => sendCommand({ type: 'drawRoute', from, to, autoFit }),
     reverseGeocode: (lat, lon) =>
       new Promise<string | null>((resolve) => {
         const reqId = ++geocodeReqId.current;
@@ -496,26 +496,61 @@ function generateMapHtml(opts: MapHtmlOptions): string {
   function fitBounds(markers) {
     if (!map || !markers || markers.length === 0) return;
     var bounds = markers.map(function(m) { return [m.lat, m.lon]; });
-    map.setBounds(
-      [
-        [Math.min.apply(null, bounds.map(function(b){return b[0];})),
-         Math.min.apply(null, bounds.map(function(b){return b[1];}))],
-        [Math.max.apply(null, bounds.map(function(b){return b[0];})),
-         Math.max.apply(null, bounds.map(function(b){return b[1];}))]
-      ],
-      { checkZoomRange: true, zoomMargin: 50 }
-    );
+    programmaticMoveCount++;
+    try {
+      var p = map.setBounds(
+        [
+          [Math.min.apply(null, bounds.map(function(b){return b[0];})),
+           Math.min.apply(null, bounds.map(function(b){return b[1];}))],
+          [Math.max.apply(null, bounds.map(function(b){return b[0];})),
+           Math.max.apply(null, bounds.map(function(b){return b[1];}))]
+        ],
+        { checkZoomRange: true, zoomMargin: 50 }
+      );
+      if (p && typeof p.then === 'function') {
+        p.then(
+          function() {
+            setTimeout(function() {
+              programmaticMoveCount = Math.max(0, programmaticMoveCount - 1);
+            }, 450);
+          },
+          function() {
+            setTimeout(function() {
+              programmaticMoveCount = Math.max(0, programmaticMoveCount - 1);
+            }, 450);
+          }
+        );
+      } else {
+        setTimeout(function() {
+          programmaticMoveCount = Math.max(0, programmaticMoveCount - 1);
+        }, 500);
+      }
+    } catch (e) {
+      programmaticMoveCount = Math.max(0, programmaticMoveCount - 1);
+    }
   }
 
-  function drawRoute(from, to) {
+  function drawRoute(from, to, autoFit) {
     if (!map) return;
-    if (routeLine) {
-      map.geoObjects.remove(routeLine);
+    var shouldFit = autoFit !== false;
+    if (shouldFit) {
+      programmaticMoveCount++;
     }
-    ymaps.route([from, to], { mapStateAutoApply: true }).then(function(route) {
+    ymaps.route([from, to], { mapStateAutoApply: shouldFit }).then(function(route) {
+      if (routeLine) {
+        map.geoObjects.remove(routeLine);
+      }
       routeLine = route;
       map.geoObjects.add(route);
+      if (shouldFit) {
+        setTimeout(function() {
+          programmaticMoveCount = Math.max(0, programmaticMoveCount - 1);
+        }, 500);
+      }
     }, function(err) {
+      if (shouldFit) {
+        programmaticMoveCount = Math.max(0, programmaticMoveCount - 1);
+      }
       console.error('Route error:', err);
     });
   }
@@ -587,7 +622,7 @@ function generateMapHtml(opts: MapHtmlOptions): string {
       case 'setCenter': setCenter(cmd.lat, cmd.lon, cmd.zoom); break;
       case 'setMarkers': setMarkers(cmd.markers || []); break;
       case 'fitBounds': fitBounds(cmd.markers || []); break;
-      case 'drawRoute': drawRoute(cmd.from, cmd.to); break;
+      case 'drawRoute': drawRoute(cmd.from, cmd.to, cmd.autoFit); break;
       case 'geocode': reverseGeocode(cmd.reqId, cmd.lat, cmd.lon); break;
       case 'geolocate': geolocate(cmd.reqId); break;
     }

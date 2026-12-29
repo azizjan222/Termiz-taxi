@@ -23,8 +23,72 @@ import { useOrderStore } from '../src/store/order';
 import { useThemeStore } from '../src/store/theme';
 import { typography, spacing, radius } from '../src/theme';
 import type { ThemeColors } from '../src/theme/colors-themed';
+import * as Location from 'expo-location';
 import { longHaulDestinations } from '../src/utils/longHaul';
+import { formatDistance, isFiniteCoord, type Coords } from '../src/utils/orderMap';
 import { suggestLang } from '../src/utils/yandexLocale';
+
+// Approximate centers of Surxondaryo cities/districts, used as a fallback origin
+// when the passenger picked a bare city name without a map pin.
+const SURXONDARYO_CITY_COORDS: Record<string, Coords> = {
+  termiz: { lat: 37.2242, lon: 67.2783 },
+  termez: { lat: 37.2242, lon: 67.2783 },
+  термиз: { lat: 37.2242, lon: 67.2783 },
+  термез: { lat: 37.2242, lon: 67.2783 },
+  denov: { lat: 38.2675, lon: 67.8989 },
+  denau: { lat: 38.2675, lon: 67.8989 },
+  денов: { lat: 38.2675, lon: 67.8989 },
+  денау: { lat: 38.2675, lon: 67.8989 },
+  sariosiyo: { lat: 38.4083, lon: 67.9439 },
+  sariasiya: { lat: 38.4083, lon: 67.9439 },
+  сариосиё: { lat: 38.4083, lon: 67.9439 },
+  сариасия: { lat: 38.4083, lon: 67.9439 },
+  uzun: { lat: 38.3564, lon: 67.9881 },
+  узун: { lat: 38.3564, lon: 67.9881 },
+  shorchi: { lat: 37.9994, lon: 67.7889 },
+  шўрчи: { lat: 37.9994, lon: 67.7889 },
+  шурчи: { lat: 37.9994, lon: 67.7889 },
+  qumqorgon: { lat: 37.8286, lon: 67.5719 },
+  қумқўрғон: { lat: 37.8286, lon: 67.5719 },
+  кумкурган: { lat: 37.8286, lon: 67.5719 },
+  jarqorgon: { lat: 37.5086, lon: 67.4189 },
+  жарқўрғон: { lat: 37.5086, lon: 67.4189 },
+  джаркурган: { lat: 37.5086, lon: 67.4189 },
+  boysun: { lat: 38.2061, lon: 67.1986 },
+  бойсун: { lat: 38.2061, lon: 67.1986 },
+  байсун: { lat: 38.2061, lon: 67.1986 },
+  sherobod: { lat: 37.6681, lon: 67.0086 },
+  шеробод: { lat: 37.6681, lon: 67.0086 },
+  шерабад: { lat: 37.6681, lon: 67.0086 },
+  muzrabot: { lat: 37.4567, lon: 66.9681 },
+  музработ: { lat: 37.4567, lon: 66.9681 },
+  музрабад: { lat: 37.4567, lon: 66.9681 },
+  angor: { lat: 37.4547, lon: 67.1536 },
+  ангор: { lat: 37.4547, lon: 67.1536 },
+  qiziriq: { lat: 37.5906, lon: 67.2836 },
+  қизириқ: { lat: 37.5906, lon: 67.2836 },
+  кизирик: { lat: 37.5906, lon: 67.2836 },
+  bandixon: { lat: 37.8489, lon: 67.3672 },
+  бандихон: { lat: 37.8489, lon: 67.3672 },
+  oltinsoy: { lat: 38.1917, lon: 67.6908 },
+  олтинсой: { lat: 38.1917, lon: 67.6908 },
+  алтынсай: { lat: 38.1917, lon: 67.6908 },
+  shargun: { lat: 38.5453, lon: 67.9342 },
+  шарғун: { lat: 38.5453, lon: 67.9342 },
+  шаргун: { lat: 38.5453, lon: 67.9342 },
+};
+
+function lookupCityCoords(city?: string | null): Coords | null {
+  if (!city) return null;
+  const normalized = city
+    .toLowerCase()
+    .replace(/['’`ʻʼ\s-]/g, '')
+    .replace(/tumani|shahri|tuman|shahar|тумани|шаҳри|район|город/g, '');
+  for (const [key, coords] of Object.entries(SURXONDARYO_CITY_COORDS)) {
+    if (normalized.includes(key)) return coords;
+  }
+  return null;
+}
 
 type Field = 'from' | 'to';
 
@@ -54,6 +118,7 @@ export default function RouteSelectScreen() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
+  const [userGps, setUserGps] = useState<Coords | null>(null);
 
   const fromInputRef = useRef<TextInput>(null);
   const toInputRef = useRef<TextInput>(null);
@@ -66,7 +131,43 @@ export default function RouteSelectScreen() {
     listRoutes()
       .then(({ routes }) => setRoutes(routes || []))
       .catch(() => setRoutes([]));
+
+    // Silently read current GPS (only if permission is already granted) so distance
+    // hints in address search are measured from the user's real location.
+    let activeMount = true;
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted' || !activeMount) return;
+        const last = await Location.getLastKnownPositionAsync();
+        if (last && activeMount && isFiniteCoord(last.coords.latitude, last.coords.longitude)) {
+          setUserGps({ lat: last.coords.latitude, lon: last.coords.longitude });
+        }
+        const cur = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (cur && activeMount && isFiniteCoord(cur.coords.latitude, cur.coords.longitude)) {
+          setUserGps({ lat: cur.coords.latitude, lon: cur.coords.longitude });
+        }
+      } catch {}
+    })();
+    return () => {
+      activeMount = false;
+    };
   }, []);
+
+  // Reference coordinates for approximate distance in search suggestions:
+  //  - Choosing destination ('to'): measure from pickup coordinates -> pickup city -> GPS.
+  //  - Choosing pickup ('from'): measure from current GPS -> existing pickup coordinates.
+  const searchOrigin = useMemo<Coords | null>(() => {
+    const pickupCoords = isFiniteCoord(orderStore.fromLat, orderStore.fromLon)
+      ? { lat: orderStore.fromLat as number, lon: orderStore.fromLon as number }
+      : null;
+    if (active === 'to') {
+      return pickupCoords ?? lookupCityCoords(orderStore.fromCity) ?? userGps;
+    }
+    return userGps ?? pickupCoords;
+  }, [active, orderStore.fromLat, orderStore.fromLon, orderStore.fromCity, userGps]);
 
   // Focus the active field's input. Both inputs stay mounted (we never swap a
   // TextInput for a Text), so moving focus between them keeps the keyboard up
@@ -89,20 +190,29 @@ export default function RouteSelectScreen() {
       setShowSuggestions(false);
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setLoadingSuggestions(true);
       try {
-        const results = await suggestAddressRich(search);
-        setSuggestions(results);
-        setShowSuggestions(results.length > 0);
+        const results = await suggestAddressRich(search, searchOrigin, {
+          km: t('driverMap.unitKm'),
+          m: t('driverMap.unitM'),
+        });
+        if (!cancelled) {
+          setSuggestions(results);
+          setShowSuggestions(results.length > 0);
+        }
       } catch {
-        setSuggestions([]);
+        if (!cancelled) setSuggestions([]);
       } finally {
-        setLoadingSuggestions(false);
+        if (!cancelled) setLoadingSuggestions(false);
       }
     }, 400);
-    return () => clearTimeout(timer);
-  }, [search, cities]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search, cities, searchOrigin, t]);
 
   const proceed = useCallback(() => {
     router.replace(orderStore.serviceType === 'parcel' ? '/tariff' : '/new-order');
@@ -524,8 +634,12 @@ function highlightMatch(text: string, query: string, colors: ThemeColors): React
   );
 }
 
-/** Enhanced suggest that returns structured results with title/subtitle */
-async function suggestAddressRich(query: string): Promise<{ title: string; subtitle: string; distance?: string }[]> {
+/** Enhanced suggest that returns structured results with title/subtitle and accurate distance */
+async function suggestAddressRich(
+  query: string,
+  origin: Coords | null,
+  units: { km: string; m: string }
+): Promise<{ title: string; subtitle: string; distance?: string }[]> {
   if (query.trim().length < 2) return [];
 
   const SUGGEST_KEY =
@@ -537,23 +651,42 @@ async function suggestAddressRich(query: string): Promise<{ title: string; subti
     (Constants.expoConfig?.extra as any)?.yandexSdkApiKey ||
     '';
 
+  // When we know the user's real origin (pickup pin / city / GPS), pass both `ll` and
+  // `ull` set to that origin with a wide span covering all of Surxondaryo so Yandex
+  // computes distance from the actual starting point rather than a hardcoded midpoint.
+  // When no origin is known, omit distance altogether instead of showing a misleading km.
+  const locationParams = origin
+    ? `&ll=${origin.lon},${origin.lat}&ull=${origin.lon},${origin.lat}&spn=2.6,2.6`
+    : `&ll=67.6,37.9&spn=1.8,1.6`;
+
   const keys = Array.from(new Set([SUGGEST_KEY, SDK_API_KEY].filter(Boolean)));
   for (const key of keys) {
     try {
       const url =
         `https://suggest-maps.yandex.ru/v1/suggest?apikey=${encodeURIComponent(key)}` +
         `&text=${encodeURIComponent(query)}&lang=${suggestLang()}&results=7` +
-        `&ll=67.6,37.9&spn=1.8,1.6`;
+        locationParams;
       const resp = await fetch(url);
       if (resp.ok) {
         const data = await resp.json();
         const results = data?.results || [];
         if (results.length > 0) {
-          return results.map((r: any) => ({
-            title: r.title?.text || '',
-            subtitle: r.subtitle?.text || '',
-            distance: r.distance?.text || undefined,
-          }));
+          return results.map((r: any) => {
+            let distance: string | undefined;
+            if (origin) {
+              const meters = r.distance?.value;
+              if (typeof meters === 'number' && Number.isFinite(meters) && meters >= 0) {
+                distance = formatDistance(meters, units);
+              } else if (r.distance?.text) {
+                distance = r.distance.text;
+              }
+            }
+            return {
+              title: r.title?.text || '',
+              subtitle: r.subtitle?.text || '',
+              distance,
+            };
+          });
         }
       }
     } catch {}
