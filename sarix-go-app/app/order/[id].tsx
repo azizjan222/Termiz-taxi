@@ -439,8 +439,9 @@ export default function OrderDetailScreen() {
           (msg.type === 'order_cancelled' || msg.type === 'order_expired') &&
           msg.order_id?.toString() === id
         ) {
-          const title = t('order.cancelled');
-          const body = t('searching.cancelledBody');
+          const isExp = msg.type === 'order_expired';
+          const title = isExp ? t('searching.expiredTitle') : t('order.cancelled');
+          const body = isExp ? t('searching.expiredBody') : t('searching.cancelledBody');
           presentLocalNotification(title, body, { type: msg.type, order_id: msg.order_id });
           addNotification({ title, body, type: msg.type, data: { order_id: msg.order_id } });
           load();
@@ -834,6 +835,9 @@ export default function OrderDetailScreen() {
               <Text style={styles.statusText}>{t(`status.${order.status}`)}</Text>
               {isAccepted && order.driver && (
                 <Text style={styles.statusSubText}>{t('order.driverAccepted')}</Text>
+              )}
+              {order.status === 'expired' && (
+                <Text style={styles.statusSubText}>{t('searching.expiredBody')}</Text>
               )}
             </View>
           </View>

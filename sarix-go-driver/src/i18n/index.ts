@@ -4028,6 +4028,9 @@ const resources = {
 };
 
 export async function initI18n() {
+  if (i18n.isInitialized) {
+    return ((i18n.language as SupportedLanguage) || 'uz');
+  }
   let savedLanguage: string | null = null;
   try {
     savedLanguage = await AsyncStorage.getItem(LANGUAGE_KEY);

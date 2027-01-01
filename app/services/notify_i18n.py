@@ -132,13 +132,17 @@ def order_completed(lang: str) -> tuple[str, str]:
 
 def no_driver(lang: str, *, from_city: str, to_city: str) -> tuple[str, str]:
     lang = norm_lang(lang)
-    title = {"uz": "⏰ Haydovchi topilmadi", "uz-cyrl": "⏰ Ҳайдовчи топилмади",
-             "ru": "⏰ Водитель не найден", "en": "⏰ No driver found"}[lang]
+    title = {
+        "uz": "🚕 Hozircha haydovchilar band",
+        "uz-cyrl": "🚕 Ҳозирча ҳайдовчилар банд",
+        "ru": "🚕 Сейчас водители заняты",
+        "en": "🚕 Drivers are currently busy",
+    }[lang]
     tail = {
-        "uz": "Afsuski, hozircha haydovchi topilmadi. Qaytadan urinib ko'ring.",
-        "uz-cyrl": "Афсуски, ҳозирча ҳайдовчи топилмади. Қайтадан уриниб кўринг.",
-        "ru": "К сожалению, водитель не найден. Попробуйте ещё раз.",
-        "en": "Sorry, no driver was found. Please try again.",
+        "uz": "Yo'nalishingizdagi haydovchilar hozir safarda bo'lishi mumkin. Mablag' yechilmadi — birozdan so'ng qayta urinib ko'ring.",
+        "uz-cyrl": "Йўналишингиздаги ҳайдовчилар ҳозир сафарда бўлиши мумкин. Маблағ ечилмади — бироздан сўнг қайта уриниб кўринг.",
+        "ru": "Водители по вашему направлению сейчас в пути. Средства не списаны — попробуйте чуть позже.",
+        "en": "Drivers on your route may be on a trip right now. Nothing was charged — please try again shortly.",
     }[lang]
     return title, f"{from_city} → {to_city} · {tail}"
 

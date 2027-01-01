@@ -154,7 +154,7 @@ export default function SearchingScreen() {
   const user = useAuthStore((s) => s.user);
   const orderDraft = useOrderStore();
   const banners = useMemo(() => SEASONAL_BANNERS[getCurrentSeason()], []);
-  const [status, setStatus] = useState<'new' | 'accepted'>('new');
+  const [status, setStatus] = useState<'new' | 'accepted' | 'expired'>('new');
   const [orderData, setOrderData] = useState<Order | null>(null);
   const [elapsed, setElapsed] = useState(0);
   // True after several consecutive failed polls, so the passenger is told the app has lost
@@ -259,24 +259,62 @@ export default function SearchingScreen() {
     (kind: 'cancelled' | 'expired', numericId: number) => {
       if (terminalHandledRef.current) return;
       terminalHandledRef.current = true;
-      const cancelTitle = t(
+      const title = t(
         kind === 'expired' ? 'searching.expiredTitle' : 'searching.cancelledTitle'
       );
-      const cancelBody = t(
+      const body = t(
         kind === 'expired' ? 'searching.expiredBody' : 'searching.cancelledBody'
       );
-      presentLocalNotification(cancelTitle, cancelBody, {
-        type: kind === 'expired' ? 'order_expired' : 'order_cancelled',
+      const notifType = kind === 'expired' ? 'order_expired' : 'order_cancelled';
+      presentLocalNotification(title, body, {
+        type: notifType,
         order_id: numericId,
       });
+      addNotification({
+        title,
+        body,
+        type: notifType,
+        data: { order_id: numericId },
+      });
+      if (kind === 'expired') {
+        try {
+          Vibration.vibrate(150);
+        } catch {}
+        setStatus('expired');
+        return;
+      }
       Alert.alert(
-        cancelTitle,
-        cancelBody,
+        title,
+        body,
         [{ text: t('common.ok'), onPress: () => router.replace('/(tabs)/home') }]
       );
     },
     [t]
   );
+
+  const handleRetryOrder = useCallback(() => {
+    const src = orderData;
+    const setField = orderDraft.setField;
+    if (src) {
+      if (src.from_city) setField('fromCity', src.from_city);
+      if (src.to_city) setField('toCity', src.to_city);
+      if (src.from_address) setField('fromAddress', src.from_address);
+      if (src.to_address) setField('toAddress', src.to_address);
+      if (typeof src.from_lat === 'number') setField('fromLat', src.from_lat);
+      if (typeof src.from_lon === 'number') setField('fromLon', src.from_lon);
+      if (typeof src.to_lat === 'number') setField('toLat', src.to_lat);
+      if (typeof src.to_lon === 'number') setField('toLon', src.to_lon);
+      if (src.service_type) setField('serviceType', src.service_type);
+      if (typeof src.person_count === 'number' && src.person_count > 0) {
+        orderDraft.setPersonCount(src.person_count);
+      }
+      setField('hasRoofRack', Boolean(src.has_roof_rack));
+      setField('femaleOnly', Boolean(src.female_only));
+      setField('note', (src.note || '').trim());
+    }
+    const svc = src?.service_type || orderDraft.serviceType;
+    router.replace(svc === 'parcel' ? '/tariff' : '/new-order');
+  }, [orderData, orderDraft]);
 
   // Connect to WebSocket — on accept, show the "driver found" status and then
   // move to the live order screen after a short pause (so the message is seen).
@@ -378,6 +416,7 @@ export default function SearchingScreen() {
   };
 
   const found = status === 'accepted';
+  const expired = status === 'expired';
 
   // Full order details: prefer live server `orderData`, fall back to the local draft so
   // the passenger sees every detail the very instant they tap "Buyurtma berish".
@@ -437,27 +476,51 @@ export default function SearchingScreen() {
         {/* Status header */}
         <View style={styles.statusCard}>
           <View style={styles.statusIconWrap}>
-            {!found && (
+            {!found && !expired && (
               <Animated.View style={[styles.pulse, { transform: [{ scale }], opacity }]} />
             )}
-            <View style={[styles.statusIcon, found && styles.statusIconFound]}>
+            {expired && (
+              <View
+                style={[
+                  styles.expiredHalo,
+                  { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(245, 158, 11, 0.14)' },
+                ]}
+              />
+            )}
+            <View
+              style={[
+                styles.statusIcon,
+                found && styles.statusIconFound,
+                expired && styles.statusIconExpired,
+              ]}
+            >
               <Icon
-                name={found ? 'accepted' : 'search'}
+                name={found ? 'accepted' : expired ? 'active' : 'search'}
                 size={28}
                 color="#FFFFFF"
               />
             </View>
           </View>
 
-          <View style={styles.sentPill}>
+          <View
+            style={[
+              styles.sentPill,
+              expired && {
+                backgroundColor: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7',
+              },
+            ]}
+          >
             <IconText
-              name="check"
+              name={expired ? 'clock' : 'check'}
               size={13}
-              color={colors.success}
-              textStyle={styles.sentLabel}
+              color={expired ? (isDark ? '#FBBF24' : '#B45309') : colors.success}
+              textStyle={[
+                styles.sentLabel,
+                expired && { color: isDark ? '#FBBF24' : '#B45309' },
+              ]}
               style={styles.sentLabelRow}
             >
-              {t('searching.orderSent')}
+              {expired ? t('searching.expiredBadge') : t('searching.orderSent')}
             </IconText>
           </View>
 
@@ -465,6 +528,23 @@ export default function SearchingScreen() {
             <>
               <Text style={styles.statusTitle}>{t('searching.statusFound')}</Text>
               <Text style={styles.statusSub}>{t('searching.statusFoundSub')}</Text>
+            </>
+          ) : expired ? (
+            <>
+              <Text style={styles.statusTitle}>{t('searching.expiredTitle')}</Text>
+              <Text style={styles.expiredExplanation}>{t('searching.expiredBody')}</Text>
+              <View
+                style={[
+                  styles.noChargeBadge,
+                  {
+                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+                    borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#A7F3D0',
+                  },
+                ]}
+              >
+                <Icon name="shieldCheck" size={15} color={colors.success} />
+                <Text style={styles.noChargeText}>{t('searching.expiredNoCharge')}</Text>
+              </View>
             </>
           ) : (
             <>
@@ -572,38 +652,74 @@ export default function SearchingScreen() {
           )}
         </View>
 
-        {/* Swipeable, auto-rotating seasonal info banners */}
-        <View style={styles.bannerArea}>
-          <ScrollView
-            ref={bannerRef}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={onBannerScrollEnd}
-            scrollEventThrottle={16}
-          >
-            {banners.map((b, i) => (
-              <View key={i} style={styles.bannerPage}>
-                <View style={[styles.banner, { backgroundColor: isDark ? b.darkBg : b.bg }]}>
-                  <Icon name={b.icon} size={34} color={colors.primary} style={styles.bannerEmoji} />
-                  <Text style={styles.bannerTitle}>{t(b.titleKey)}</Text>
-                  <Text style={styles.bannerText}>{t(b.textKey)}</Text>
+        {/* Helpful tips when no driver was found, or seasonal info banners while waiting */}
+        {expired ? (
+          <View style={styles.tipsArea}>
+            <View style={styles.tipsCard}>
+              <Text style={styles.tipsTitle}>{t('searching.expiredTipsTitle')}</Text>
+              {(
+                [
+                  { icon: 'refresh' as IconName, key: 'searching.expiredTip1' },
+                  { icon: 'clock' as IconName, key: 'searching.expiredTip2' },
+                  { icon: 'location' as IconName, key: 'searching.expiredTip3' },
+                ] as const
+              ).map((tip, idx) => (
+                <View key={tip.key} style={[styles.tipRow, idx > 0 && styles.tipRowBorder]}>
+                  <View
+                    style={[
+                      styles.tipIconWrap,
+                      { backgroundColor: isDark ? 'rgba(20, 184, 166, 0.14)' : '#F0FDFA' },
+                    ]}
+                  >
+                    <Icon name={tip.icon} size={17} color={colors.primary} />
+                  </View>
+                  <Text style={styles.tipText}>{t(tip.key)}</Text>
                 </View>
-              </View>
-            ))}
-          </ScrollView>
-          {/* Dots */}
-          <View style={styles.dots}>
-            {banners.map((_, i) => (
-              <View key={i} style={[styles.dot, i === bannerIndex && styles.dotActive]} />
-            ))}
+              ))}
+            </View>
           </View>
-        </View>
+        ) : (
+          <View style={styles.bannerArea}>
+            <ScrollView
+              ref={bannerRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={onBannerScrollEnd}
+              scrollEventThrottle={16}
+            >
+              {banners.map((b, i) => (
+                <View key={i} style={styles.bannerPage}>
+                  <View style={[styles.banner, { backgroundColor: isDark ? b.darkBg : b.bg }]}>
+                    <Icon name={b.icon} size={34} color={colors.primary} style={styles.bannerEmoji} />
+                    <Text style={styles.bannerTitle}>{t(b.titleKey)}</Text>
+                    <Text style={styles.bannerText}>{t(b.textKey)}</Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+            {/* Dots */}
+            <View style={styles.dots}>
+              {banners.map((_, i) => (
+                <View key={i} style={[styles.dot, i === bannerIndex && styles.dotActive]} />
+              ))}
+            </View>
+          </View>
+        )}
       </ScrollView>
 
       <View style={styles.footer}>
         {found ? (
           <Button title={t('searching.viewOrder')} onPress={() => router.replace(`/order/${orderId}`)} />
+        ) : expired ? (
+          <View style={styles.expiredFooterActions}>
+            <Button title={t('searching.retryOrder')} onPress={handleRetryOrder} />
+            <Button
+              title={t('searching.backHome')}
+              onPress={() => router.replace('/(tabs)/home')}
+              variant="outline"
+            />
+          </View>
         ) : (
           <Button
             title={t('order.cancelOrder')}
@@ -655,6 +771,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     elevation: 4,
   },
   statusIconFound: { backgroundColor: colors.success },
+  statusIconExpired: {
+    backgroundColor: '#F59E0B',
+    shadowColor: '#F59E0B',
+  },
+  expiredHalo: {
+    position: 'absolute',
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+  },
   sentPill: {
     backgroundColor: colors.successLight,
     paddingHorizontal: 12,
@@ -678,6 +804,30 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
     paddingHorizontal: spacing.md,
+  },
+  expiredExplanation: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    paddingHorizontal: spacing.sm,
+    lineHeight: 21,
+  },
+  noChargeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm + 2,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  noChargeText: {
+    ...typography.small,
+    color: colors.success,
+    fontWeight: '700',
+    flexShrink: 1,
   },
   orderSummaryCard: {
     width: '100%',
@@ -803,5 +953,52 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.divider,
   },
   dotActive: { backgroundColor: colors.primary, width: 20 },
+  tipsArea: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  tipsCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  tipsTitle: {
+    ...typography.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: spacing.xs + 2,
+  },
+  tipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+  },
+  tipRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  tipIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tipText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    flex: 1,
+    lineHeight: 19,
+  },
+  expiredFooterActions: {
+    gap: spacing.sm,
+  },
   footer: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
 });

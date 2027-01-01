@@ -22,6 +22,8 @@ function resolveIsDark(mode: ThemeMode): boolean {
   return Appearance.getColorScheme() === 'dark';
 }
 
+let appearanceSubscribed = false;
+
 export const useThemeStore = create<ThemeState>((set, get) => ({
   // Default to LIGHT (not the device/system theme). New users always start in light
   // mode; they can switch to 'auto' or 'dark' themselves and that choice is persisted.
@@ -45,12 +47,15 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     const isDark = resolveIsDark(mode);
     set({ mode, isDark, colors: isDark ? darkColors : lightColors });
 
-    Appearance.addChangeListener(({ colorScheme }) => {
-      const current = get();
-      if (current.mode === 'auto') {
-        const newDark = colorScheme === 'dark';
-        set({ isDark: newDark, colors: newDark ? darkColors : lightColors });
-      }
-    });
+    if (!appearanceSubscribed) {
+      appearanceSubscribed = true;
+      Appearance.addChangeListener(({ colorScheme }) => {
+        const current = get();
+        if (current.mode === 'auto') {
+          const newDark = colorScheme === 'dark';
+          set({ isDark: newDark, colors: newDark ? darkColors : lightColors });
+        }
+      });
+    }
   },
 }));

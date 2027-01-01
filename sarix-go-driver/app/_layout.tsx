@@ -46,10 +46,18 @@ import { CrashScreen } from '../src/components/CrashScreen';
  */
 export { CrashScreen as ErrorBoundary };
 
+// Module-level session latch: when Android destroys & recreates MainActivity after hours
+// in the background while the foreground location service kept the JS runtime alive,
+// RootLayout remounts in the SAME process. Skipping the splash replay makes reopening
+// instant and eliminates mid-animation splash freezes on Fabric surface re-attachment.
+let hasBootstrappedSession = false;
+
 export default function RootLayout() {
-  const [ready, setReady] = useState(false);
-  const [splashDone, setSplashDone] = useState(false);
-  const splashDoneRef = useRef(false);
+  const [ready, setReady] = useState(hasBootstrappedSession);
+  const [splashDone, setSplashDone] = useState(hasBootstrappedSession);
+  const splashMountedAtRef = useRef(Date.now());
+  const lastDriverRefreshAtRef = useRef(Date.now());
+  const splashDoneRef = useRef(splashDone);
   useEffect(() => {
     splashDoneRef.current = splashDone;
   }, [splashDone]);
@@ -97,24 +105,38 @@ export default function RootLayout() {
           });
       });
 
+    // If this JS runtime already bootstrapped earlier (e.g., Activity recreated after long
+    // idle while the foreground service stayed alive), silently refresh state without
+    // re-blocking the UI on the splash screen.
+    if (hasBootstrappedSession) {
+      loadDriver().catch(() => {});
+      syncBackgroundLocationState().catch(() => {});
+      checkAppUpdate().catch(() => true);
+      return;
+    }
+
     // Hard upper bound: never leave the driver frozen on the splash screen even if a
     // native storage/location module stalls on cold start.
     const hardTimer = setTimeout(() => {
-      if (!cancelled) setReady(true);
-    }, 4500);
+      if (!cancelled) {
+        hasBootstrappedSession = true;
+        setReady(true);
+      }
+    }, 3000);
 
     (async () => {
       try {
-        await withTimeout(initI18n(), 2000, 'uz');
-        await withTimeout(themeInit(), 1500, undefined);
-        await withTimeout(loadDriver(), 3500, undefined);
-        // Reconcile the cached "background task is reporting" flag with what the OS actually
-        // has running, bounded by a short timeout so a slow OS location service cannot block boot.
-        await withTimeout(syncBackgroundLocationState(), 1200, false);
-        // Check force-update / maintenance in the background without blocking splash dismissal.
+        await Promise.all([
+          withTimeout(initI18n(), 1800, 'uz'),
+          withTimeout(themeInit(), 1200, undefined),
+          withTimeout(loadDriver(), 2500, undefined),
+        ]);
+        // Reconcile background location & app config without blocking splash dismissal.
+        syncBackgroundLocationState().catch(() => false);
         checkAppUpdate().catch(() => true);
       } finally {
         clearTimeout(hardTimer);
+        hasBootstrappedSession = true;
         if (!cancelled) setReady(true);
       }
     })();
@@ -127,13 +149,27 @@ export default function RootLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Safety net: if AnimatedSplash ever fails to fire onFinish after bootstrap is ready,
-  // dismiss the splash so the app cannot remain stuck on the blue wordmark screen.
+  // Absolute splash watchdog: guarantees splashDone flips to true both via timer AND
+  // immediately on AppState 'active' if Android suspended timers while backgrounded/dozing.
   useEffect(() => {
-    if (!ready || splashDone) return;
-    const timer = setTimeout(() => setSplashDone(true), 3200);
-    return () => clearTimeout(timer);
-  }, [ready, splashDone]);
+    if (splashDone) return;
+    const absoluteTimer = setTimeout(() => {
+      hasBootstrappedSession = true;
+      setReady(true);
+      setSplashDone(true);
+    }, 3500);
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && Date.now() - splashMountedAtRef.current >= 2200) {
+        hasBootstrappedSession = true;
+        setReady(true);
+        setSplashDone(true);
+      }
+    });
+    return () => {
+      clearTimeout(absoluteTimer);
+      sub.remove();
+    };
+  }, [splashDone]);
 
   // Register the push token after auth, and keep retrying until it succeeds.
   //
@@ -252,6 +288,10 @@ export default function RootLayout() {
       if (!splashDoneRef.current) return;
       const st = useDriverStore.getState();
       if (!st.isAuthenticated) return;
+      if (nextState === 'active' && Date.now() - lastDriverRefreshAtRef.current > 120000) {
+        lastDriverRefreshAtRef.current = Date.now();
+        st.loadDriver().catch(() => {});
+      }
       if ((nextState === 'active' || st.isOnline) && !realtime.isOpen()) {
         const id = st.driver?.telegram_id;
         if (id) realtime.connect(id);
@@ -322,7 +362,7 @@ export default function RootLayout() {
       router.push(`/order/${numericId}`);
     };
 
-    if (ready && isAuth) {
+    if (ready && splashDone && isAuth) {
       getLastNotificationResponseAsync()
         .then((res) => {
           if (res) handleResponse(res);
@@ -332,7 +372,7 @@ export default function RootLayout() {
 
     const sub = addNotificationResponseListener(handleResponse);
     return () => sub.remove();
-  }, [ready, isAuth]);
+  }, [ready, splashDone, isAuth]);
 
   // `ready` is forwarded so the splash only starts fading out once bootstrap is
   // done — otherwise a slow boot would leave an empty screen after the fade.
